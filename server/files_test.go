@@ -443,6 +443,62 @@ func TestPacer(t *testing.T) {
 	}
 }
 
+// A download that stops while it waits for its turn gives the turn back: the next block waits for the block that
+// was sent before it, and not for the turns of the downloads that stopped.
+func TestPacerGivesBack(t *testing.T) {
+	p := &pacer{rate: 10 * packBlock} // a block every 100 ms
+	began := time.Now()
+	p.wait(context.Background(), packBlock) // goes at once
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 50 { // 5 seconds of turns, were they kept
+		if err := p.wait(ctx, packBlock); err == nil {
+			t.Fatal("a wait cancelled went on")
+		}
+	}
+	if err := p.wait(context.Background(), packBlock); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took < 100*time.Millisecond || took > 2*time.Second {
+		t.Errorf("the second block, after 50 downloads that stopped, went after %s, want 100 ms", took)
+	}
+
+	// Two that wait in line, one behind the other, at a rate where neither's turn comes while the test runs. The
+	// first stops: the next turn is one turn sooner, which is the turn of the one behind it. Then that one stops:
+	// the next turn is the one after the block that was sent.
+	p = &pacer{rate: packBlock / 10} // a block every 10 seconds
+	p.wait(context.Background(), packBlock)
+	line := []time.Time{p.lineEnd()} // the next turn, as each of the two joined the line
+	var stop []context.CancelFunc
+	stopped := make(chan error)
+	for range 2 {
+		ctx, cancel := context.WithCancel(context.Background())
+		stop = append(stop, cancel)
+		go func() { stopped <- p.wait(ctx, packBlock) }()
+		for !p.lineEnd().After(line[len(line)-1]) {
+			time.Sleep(time.Millisecond)
+		}
+		line = append(line, p.lineEnd())
+	}
+	for i, cancel := range stop {
+		cancel()
+		if err := <-stopped; err == nil {
+			t.Fatal("a wait cancelled went on")
+		}
+		if next, want := p.lineEnd(), line[1-i]; !next.Equal(want) {
+			t.Errorf("with %d of the 2 in line stopped, the next turn is %s after the block that was sent, want %s",
+				i+1, next.Sub(line[0]), want.Sub(line[0]))
+		}
+	}
+}
+
+// lineEnd returns when the pacer's next turn is.
+func (p *pacer) lineEnd() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.next
+}
+
 func TestParseRate(t *testing.T) {
 	for _, c := range []struct {
 		in   string

@@ -669,6 +669,14 @@ func (h *web) sendPieces(ctx context.Context, w io.Writer, list *fileList, n int
 // sends. A turn is the next slot of the rate, and the turns are given in the order the downloads ask for them. A
 // download asks for its next turn only after it has sent its last block, so the downloads take turns. A download
 // whose browser reads slowly asks less often, and the other downloads get its turns.
+//
+// A download that stops while it waits sends no block in its turn, and gives back what is left of the turn: the
+// download that asks next gets its turn that much sooner. A turn that was kept would pass with nothing sent. At a
+// low rate a turn is long, and a browser or a proxy gives up on a download that sends nothing for a minute or so,
+// and asks again: each try then took a turn more, and the downloads together sent far less than the rate. The
+// downloads that wait already keep their turns as they are, so the next block may go out with one of theirs. Since
+// that is after a turn in which nothing went, the downloads have still sent no more than the rate allows since
+// they began.
 type pacer struct {
 	rate int64 // bytes a second
 
@@ -680,13 +688,14 @@ func (p *pacer) wait(ctx context.Context, n int) error {
 	if p == nil || p.rate <= 0 {
 		return ctx.Err()
 	}
+	turn := time.Duration(float64(n) / float64(p.rate) * float64(time.Second))
 	p.mu.Lock()
 	now := time.Now()
 	if p.next.Before(now) {
 		p.next = now // turns are not saved up while no one downloads
 	}
 	at := p.next
-	p.next = at.Add(time.Duration(float64(n) / float64(p.rate) * float64(time.Second)))
+	p.next = at.Add(turn)
 	p.mu.Unlock()
 	if d := time.Until(at); d > 0 {
 		t := time.NewTimer(d)
@@ -694,10 +703,19 @@ func (p *pacer) wait(ctx context.Context, n int) error {
 		select {
 		case <-t.C:
 		case <-ctx.Done():
-			return ctx.Err()
 		}
 	}
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		// The block is not sent. Give back the part of its turn that is still to come: the part that has passed is
+		// gone, as time in which no one downloads is.
+		p.mu.Lock()
+		if left := min(turn, time.Until(at.Add(turn))); left > 0 {
+			p.next = p.next.Add(-left)
+		}
+		p.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // parseRate parses the download rate setting (-download-rate). The setting is "", "off" or "0" for no downloads,
