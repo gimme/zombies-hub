@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,6 +138,18 @@ func TestMissingMapAsksWhenPressed(t *testing.T) {
 	d := answer(tl, true)
 	tl.copies = func(*title) []string { return []string{own} }
 	d.choices = []int{-1, 0} // Cancel in the run that the player's link started, then Download at their press
+	// what the launcher had last reported when it asked each question: that it waits for the player's answer, for the
+	// room's button to say, where a click would only have it ask again
+	var at []string
+	choose := tl.choose
+	tl.choose = func(question string, answers []string) int {
+		l.mu.Lock()
+		if n := len(l.reports); n > 0 {
+			at = append(at, l.reports[n-1].Doing)
+		}
+		l.mu.Unlock()
+		return choose(question, answers)
+	}
 	_, _, quit := stayWithTray(t, tl, l.link(), false)
 	eventually(t, "the launcher said that the folder has TranZit alone", func() bool { return l.said() == transit })
 	if asked, _, _ := d.seen(); asked != 1 {
@@ -150,6 +163,16 @@ func TestMissingMapAsksWhenPressed(t *testing.T) {
 	if asked, _, _ := d.seen(); asked != 2 || configOf(tl).T6 != "none" {
 		t.Errorf("after the press: %d questions, config %+v", asked, configOf(tl))
 	}
+	l.mu.Lock()
+	if !slices.Equal(at, []string{answering, answering}) {
+		t.Errorf("what the launcher had reported as it asked: %q", at)
+	}
+	// once answered, it is back at the files: the next report after the question's is of them, or of the download
+	after := l.reports[slices.IndexFunc(l.reports, func(r launcherapi.Report) bool { return r.Doing == answering })+1:]
+	if len(after) == 0 || after[0].Doing != checking {
+		t.Errorf("the reports after the question: %+v", after)
+	}
+	l.mu.Unlock()
 	quit()
 
 	// the room's next game starts the launcher's run by itself

@@ -345,6 +345,29 @@ test("Play local starts Black Ops II on the player's PC, and says what the launc
   expect(await ann.evaluate(() => (window as unknown as { said: string[] }).said)).not.toContain('Launch game');
   expect((await launcher('/launcher/files', {})).status).toBe(200);
   await expect(ann.locator('#playalone')).toHaveText('Launch game');
+  // while the game runs that the launcher started, a press would start nothing: the button says so, as a room's does
+  expect((await fetch(server.url + '/launcher/play?ready=1&game=1', { headers })).status).toBe(200);
+  await expect(ann.locator('#playalone')).toHaveText('Game running');
+  await expect(ann.locator('#playalone')).toHaveAttribute('aria-disabled', 'true');
+  expect((await ready()).status).toBe(200); // the game is closed
+  await expect(ann.locator('#playalone')).toHaveText('Launch game');
+  await expect(ann.locator('#playalone')).not.toHaveAttribute('aria-disabled', 'true');
+  // A click while the launcher runs: another launcher starts for the link, and hands the click to this one, which
+  // takes seconds on a Mac. The button says that the launcher starts until the launcher does something of it, here a
+  // try that fails, and not only until the page sees a launcher, which it does already.
+  await ann.locator('#playalone').click();
+  await expect(ann.locator('#playalone')).toHaveText('Connecting...');
+  await ann.waitForTimeout(2000);
+  await expect(ann.locator('#playalone')).toHaveText('Connecting...');
+  expect((await launcher('/launcher/files', { failed: 'Nothing was started.' })).status).toBe(200);
+  await expect(ann.locator('#playalone')).toHaveText('Try again', { timeout: 2000 });
+  expect((await launcher('/launcher/files', {})).status).toBe(200);
+  // a click that the launcher has nothing to do for: the button is back a few seconds later
+  expect((await ready()).status).toBe(200); // the launcher's call, as it runs
+  await expect(ann.locator('#playalone')).toHaveText('Launch game');
+  await ann.locator('#playalone').click();
+  await expect(ann.locator('#playalone')).toHaveText('Connecting...');
+  await expect(ann.locator('#playalone')).toHaveText('Launch game', { timeout: 8000 });
   // a try that failed: the page says why, and the button tries again
   expect((await launcher('/launcher/files', { failed: "Couldn't find Black Ops II on this PC." })).status).toBe(200);
   await expect(ann.locator('#solonote')).toHaveText("Couldn't find Black Ops II on this PC.");

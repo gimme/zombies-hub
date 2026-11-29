@@ -5,7 +5,7 @@
 // Plutonium, which the launcher starts into the room's game. A player can also join by hand, with a line for the
 // game's console (t6Console). A Black Ops III room's game is played on the player's PC too, on BOIII, which the
 // launcher starts and joins to the room's game as well, and which a player can join by hand too (t7Console).
-import type { Room, View } from './api';
+import type { Room, View, You } from './api';
 import type { MainButton } from './controls';
 import { canRun } from './engine';
 import { launcherLink } from './link';
@@ -112,21 +112,41 @@ export let launcherMissed = false;
 
 /**
  * Whether the player clicked to open the launcher, and no launcher of theirs has shown itself since (openLauncher).
- * The room's button says meanwhile that the launcher starts, as it goes on saying once the launcher has. A click that
- * left the button as it was would look as if it did nothing.
+ * The button that was clicked says meanwhile that the launcher starts (launcherOpens), as it goes on saying once the
+ * launcher has. A click that left the button as it was would look as if it did nothing. openedSolo: the click was a
+ * Launch game's.
+ *
+ * Where a launcher of the player's runs already, a link starts another launcher, which hands the click to the one that
+ * runs and ends (launcher/main.go: main). That takes a moment, and seconds on a Mac, where Wine starts first. The one
+ * that runs shows itself by what it then does: the server says something else of it than at the click (openedWith).
  */
-export let launcherOpening = false;
+let launcherOpening = false;
+let openedSolo = false;
+let openedWith = ''; // what the server said of the launcher at the click (launcherState), or '' where none ran
 
-/** Notes that the player's launcher runs, as the server says. */
-export function launcherSeen(): void {
+// What the server says of the player's launcher that a click has it change.
+const launcherState = (you: You): string => JSON.stringify([you.launcherReady, you.launcherDoing,
+  you.launcherDownloading, you.launcherFailed, you.launcherGame, you.launcherOf]);
+
+/** Notes that the player's launcher runs, as the server says (you). */
+export function launcherSeen(you: You): void {
   launcherMissed = false;
-  if (launcherOpening) {
+  if (launcherOpening && launcherState(you) !== openedWith) {
     launcherOpening = false;
     stopWatching();
   }
   if (launcherHere) return;
   launcherHere = true;
   store.set('zombies-launcher', '1');
+}
+
+/**
+ * Whether a button is to say that the launcher starts, after a click (launcherOpening): a Launch game button for solo,
+ * the other launcher buttons without, and Play local's button, which is both, for either.
+ */
+export function launcherOpens(v: View, solo?: boolean): boolean {
+  if (v.you.launcher) launcherSeen(v.you);
+  return launcherOpening && (solo === undefined || solo === openedSolo);
 }
 
 // How long the launcher has to be at a step before the room's button says the step. A step that is over at once, as
@@ -170,9 +190,9 @@ export function launcherStep(doing: string): string {
 export function launcherSays(v: View, launches: boolean): MainButton | null {
   const you = v.you;
   const says = (label: string): MainButton => ({ label, disabled: true });
-  if (you.launcherFailed) return null;
   // A page that can't reach its server hears nothing of the launcher: its button says that the game starts.
-  if (!you.launcher) return launcherOpening ? says(offline ? 'Starting...' : 'Connecting...') : null;
+  if (launcherOpens(v, launches ? undefined : false)) return says(offline ? 'Starting...' : 'Connecting...');
+  if (you.launcherFailed || !you.launcher) return null;
   // The step goes as a download begins, which a launcher reports at no step: the step after it is a new one.
   const doing = launcherStep(you.launcherDoing || '');
   if (you.launcherDownloading) return says(`Downloading · ${Math.floor((you.launcherGot || 0) * 100)}%`);
@@ -226,9 +246,9 @@ let stopWatching = (): void => {};
 
 /**
  * Opens the launcher. tls=0 is for a page on plain HTTP, which the launcher takes from a server on its own network.
- * The room's button says that the launcher starts (launcherOpening) until one shows itself, or until nothing more
- * can follow the click. Where nothing followed it at all, the room then shows the line that installs the launcher
- * (launcherMissed).
+ * The button that was clicked says that the launcher starts (launcherOpening) until a launcher shows itself, also
+ * one that ran already (launcherSeen), or until nothing more can follow the click. Where nothing followed it at all,
+ * the room then shows the line that installs the launcher (launcherMissed).
  *
  * With solo, the link asks the launcher to start a game for the player alone, under their name: the game of, with
  * the map of it that the link names, which the launcher gets first where its game files lack it (a room's Launch
@@ -245,6 +265,8 @@ export function openLauncher(solo = false, of = '', map = ''): void {
   const link = launcherLink({ host: location.host, tls: location.protocol === 'https:',
     key: solo && offline ? '' : me.key || '', solo, name: (view && view.you.name) || me.name || '', of, map });
   stopWatching();
+  openedSolo = solo;
+  openedWith = view && view.you.launcher && !offline ? launcherState(view.you) : '';
   if (offline) {
     launcherOpening = true;
     const timer = window.setTimeout(() => {
@@ -291,7 +313,9 @@ export function openLauncher(solo = false, of = '', map = ''): void {
     stopWatching();
     page.redraw();
   }, LAUNCHER_WAIT);
-  wait(LAUNCHER_LIMIT);
+  // A launcher that runs takes the click about as soon as a launcher would start for it, where the browser asks
+  // nothing. A click that it has nothing to do for changes nothing, and the button is back after LAUNCHER_ANSWERED.
+  wait(openedWith ? LAUNCHER_ANSWERED : LAUNCHER_LIMIT);
   stopWatching = () => {
     clearTimeout(timer);
     clearTimeout(limit);

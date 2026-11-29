@@ -207,8 +207,13 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 			if own := folder(la.ask(fmt.Sprintf("If this PC has it, type its folder (the one with %s in it) and press Enter: ", t.exe))); t.has(own) {
 				return own, la.change(func(c *config) { *c.own(t) = own })
 			}
-		} else if own, _, err := la.askFiles(l.host, 0, false, dir); err != nil || own != "" {
-			return own, err
+		} else {
+			answered := la.asks(ctx, srv)
+			own, _, err := la.askFiles(l.host, 0, false, dir)
+			answered()
+			if err != nil || own != "" {
+				return own, err
+			}
 		}
 		return "", fmt.Errorf("Couldn't find %s on this PC. Install it from Steam, then try again.", t.name)
 	}
@@ -222,7 +227,9 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 		la.say("The launcher found no %s on this PC: its game files come from %s, %s, into", t.name, l.host, megabytes(bytes))
 		la.say("  %s", dir)
 		if la.boxes {
+			answered := la.asks(ctx, srv)
 			own, to, err := la.askFiles(l.host, bytes, true, dir)
+			answered()
 			switch {
 			case err != nil || own != "":
 				return own, err
@@ -307,6 +314,7 @@ func (la *launcher) askMissing(ctx context.Context, srv *server, l link, says la
 	_, bytes := packsFor(list, says.Zones, dir, n)
 	size := megabytes(bytes)
 	question := fmt.Sprintf("Your %s doesn't have this map.\n\n%s", t.name, own)
+	defer la.asks(ctx, srv)()
 	answer := -1
 	switch {
 	case la.choose != nil:
@@ -333,6 +341,20 @@ func (la *launcher) askMissing(ctx context.Context, srv *server, l link, says la
 		}
 	}
 	return own, nil
+}
+
+// The step that the launcher is at while it waits for the player's answer to one of its questions (doing), and the
+// one that it is at before and after: it sees to the game files. The page's button then says that the launcher waits
+// for the player, where a click of it would only have the launcher ask again.
+const (
+	answering = "Waiting for your answer"
+	checking  = "Checking files"
+)
+
+// asks reports that the launcher waits for the player's answer, until answered reports that it checks the files again.
+func (la *launcher) asks(ctx context.Context, srv *server) (answered func()) {
+	la.doing(ctx, srv, answering)
+	return func() { la.doing(ctx, srv, checking) }
 }
 
 // askFiles asks the player what to do, in a run with no window, when the launcher found no copy of the run's title on

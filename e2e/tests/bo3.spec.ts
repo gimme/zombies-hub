@@ -77,6 +77,16 @@ test('a Black Ops III room opens the launcher, says where to get it, and how to 
   expect(await launcher.has('zone/zm_factory.ff', true)).toBe(200);
   await expect(ann.locator('#ready')).toHaveText('Download · 5 MB');
   await expect(ann.locator('#roomnote')).toBeHidden();
+  // A press of it has the launcher check the files and ask whether to download them, in a window of its own. The
+  // button is off meanwhile, and says what the launcher waits for: a click would only have it ask again.
+  expect(await launcher.says({ doing: 'Checking files' })).toBe(200);
+  await expect(ann.locator('#ready')).toHaveAttribute('aria-disabled', 'true');
+  expect(await launcher.says({ doing: 'Waiting for your answer' })).toBe(200);
+  await expect(ann.locator('#ready')).toHaveText('Waiting for your answer...');
+  await expect(ann.locator('#ready')).toHaveAttribute('aria-disabled', 'true');
+  expect(await launcher.says({})).toBe(200); // the player said no
+  await expect(ann.locator('#ready')).toHaveText('Download · 5 MB');
+  await expect(ann.locator('#ready')).not.toHaveAttribute('aria-disabled', 'true');
   expect(await launcher.has('zone/zm_factory.ff,zone/zm_tomb.ff')).toBe(200);
   await expect(ann.locator('#members li.mine .badge')).toHaveText('Not ready');
   await expect(ann.locator('#ready')).toHaveText('Need 1 more');

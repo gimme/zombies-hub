@@ -159,10 +159,11 @@ function showSoloTitle(v: View, offered: string[], of: string): void {
  * The button goes by what the page knows of the game on this PC (windows.ts: onPC). While it knows nothing, the
  * button is Connect, as a room's is: the launcher gets the PC ready for the game, and asks where the game is, or
  * whether to download it, where it finds none. Once the launcher has had the game ready, in this visit or an earlier
- * one, the button is Launch game: the launcher starts the game at its menu. Meanwhile the button says what the
- * launcher does, from what the server says of it, as a room's does (windows.ts: launcherSays), and Try again after a
- * try that failed, with what it failed at under it. A page that can't reach its server hears nothing of the
- * launcher: its button is Launch game, and says that the game starts for a moment after the click.
+ * one, the button is Launch game: the launcher starts the game at its menu, and the button says Game running while
+ * that game runs. Meanwhile the button says what the launcher does, from what the server says of it, as a room's does
+ * (windows.ts: launcherSays), and Try again after a try that failed, with what it failed at under it. A page that
+ * can't reach its server hears nothing of the launcher: its button is Launch game, and says that the game starts for
+ * a moment after the click.
  *
  * What installs the launcher shows here as in a room (room.ts: showInstall), and under Black Ops II, how to get to
  * Plutonium's online servers instead (showSoloOwn). A game that the server sends a map at a time has its maps under
@@ -184,13 +185,18 @@ function showSoloPC(v: View, of: string): void {
     desc.scrollTop = 0;
   }
   desc.classList.remove('hidden');
-  if (v.you.launcher) launcherSeen();
+  if (v.you.launcher) launcherSeen(v.you);
   // The card says no size of the game's files: the launcher says it, where it asks before it downloads them
   // (launcher/files.go: askFiles).
   const pc = onPC(v, of);
   const says = launcherSays(v, true);
   soloConnects = !pc && !offline;
-  const does: MainButton = { label: v.you.launcherFailed ? 'Try again' : soloConnects ? 'Connect' : 'Launch game' };
+  // While the game runs that the launcher started, a press would start nothing, as in a room (room.ts: showLaunch).
+  // The launcher's other title still launches: the launcher goes over to it, and leaves this game open.
+  const runs = !!v.you.launcher && !!v.you.launcherGame && v.you.launcherOf === of;
+  const running = "Your game is open. It joins your next room's game from its menu.";
+  const does: MainButton = runs ? { label: 'Game running', title: running, disabled: true }
+    : { label: v.you.launcherFailed ? 'Try again' : soloConnects ? 'Connect' : 'Launch game' };
   setButton($('playalone'), says || does, true);
   soloGets = '';
   showSoloMaps(v, of, pc, !says);

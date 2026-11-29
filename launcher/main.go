@@ -804,7 +804,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	if err := la.haveClient(ctx, srv, play); err != nil {
 		return err
 	}
-	la.doing(ctx, srv, "Checking files")
+	la.doing(ctx, srv, checking)
 	// The game is to have the room's map, or, for a player in no room, the one that they asked for.
 	n := need{zone: play.Needs}
 	if play.Room == "" {
@@ -1463,7 +1463,7 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 	} else if err := la.havePlutonium(ctx, srv); err != nil {
 		return err
 	}
-	la.doing(ctx, srv, "Checking files")
+	la.doing(ctx, srv, checking)
 	dir, err := la.gameFiles(ctx, srv, l, play, need{pack: mapName})
 	if err != nil {
 		return err

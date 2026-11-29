@@ -42,8 +42,8 @@ import { bo1Settings } from './settings';
 import { store } from './storage';
 import { bytesText, CLIENTS, mapsOf, ownPC, titleName, versusesOf, versusOf } from './titles';
 import {
-  launcherDownloads, launcherHere, launcherMacLine, launcherMissed, launcherOn, launcherSays, launcherSeen,
-  launcherSetup, launcherStep, onWindows, openLauncher, t6Console, t7Console,
+  launcherDownloads, launcherHere, launcherMacLine, launcherMissed, launcherOn, launcherOpens, launcherSays,
+  launcherSeen, launcherSetup, launcherStep, onWindows, openLauncher, t6Console, t7Console,
 } from './windows';
 
 // A gamepad, on a player whose page reads one: its two grips, its d-pad and two of its buttons.
@@ -219,7 +219,13 @@ export function showRoomButton(v: View, room: Room): void {
       else if (v.you.launcherFailed) m = { label: 'Try again', does: 'launch', primary: true };
       else if (!v.you.launcher) m = { label: 'Connect', does: 'launch', primary: true };
       else if (mine && mine.missing) {
-        if (launcherDownloads(v, room.of)) {
+        const sends = launcherDownloads(v, room.of);
+        if (sends && v.you.launcherDoing) {
+          // The launcher is at it: it checks the files, or asks whether to download them, which a click would have
+          // it ask again. A step that the button doesn't say yet (launcherStep) has it off all the same.
+          const doing = launcherStep(v.you.launcherDoing);
+          m = { label: (doing || 'Connecting') + '...', disabled: true };
+        } else if (sends) {
           const bytes = missingBytes(v, room);
           m = { label: 'Download' + (bytes ? ' · ' + bytesText(bytes) : ''), does: 'launch', primary: true };
         } else {
@@ -286,6 +292,7 @@ function showLaunch(v: View, room: Room): void {
   else if (!v.you.launcher || !v.you.launcherReady || v.you.launcherFailed) {
     m = off('Launch game', 'Connect the launcher first, with the button above: it starts the game.');
   } else if (mine && mine.missing) m = off('Launch game', "Your copy of the game doesn't have this map.");
+  else if (launcherOpens(v, true)) m = off('Connecting...', ''); // the launcher that runs has yet to take the click
   else if (v.you.launcherDoing) {
     // a step that the button doesn't say yet (windows.ts: launcherStep) has it off all the same
     const doing = launcherStep(v.you.launcherDoing);
@@ -322,6 +329,7 @@ function gameButton(v: View, room: Room): RoomButton {
   // (showRoomButton).
   if (mine && mine.inGame) return said('In game');
   if (!launcherOn() || handOn()) return said('Join by hand');
+  if (launcherOpens(v, false)) return said('Connecting...'); // after a click, until the launcher takes it
   // Their launcher has started their game, which is on its way in.
   if (v.you.launcher && v.you.launcherDoing) return said(v.you.launcherDoing + '...');
   return { label: 'Join the game', does: 'launch', primary: true };
@@ -341,7 +349,7 @@ export function showPC(v: View, room: Room): void {
   const pc = ownPC(room.of);
   box.classList.toggle('hidden', !pc);
   if (!pc) return;
-  if (v.you.launcher) launcherSeen();
+  if (v.you.launcher) launcherSeen(v.you);
   // Where the launcher starts the game, joining by hand is a checkbox (handOn), which the browser remembers.
   // Checked, it shows the line that joins by hand, and the room's button opens no launcher (showRoomButton), nor does
   // the box say where to get one. Where no launcher starts the game, joining by hand is the only way: the line is
