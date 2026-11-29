@@ -42,8 +42,8 @@ import { bo1Settings } from './settings';
 import { store } from './storage';
 import { CLIENTS, mapsOf, ownPC, titleName, versusesOf, versusOf } from './titles';
 import {
-  launcherDownloads, launcherHere, launcherMacLine, launcherMissed, launcherSays, launcherSeen,
-  launcherSetup, launcherStarts, launcherStep, onMac, onWindows, openLauncher, t6Console, t7Console,
+  launcherDownloads, launcherHere, launcherMacLine, launcherMissed, launcherOn, launcherSays, launcherSeen,
+  launcherSetup, launcherStep, onWindows, openLauncher, t6Console, t7Console,
 } from './windows';
 
 // A gamepad, on a player whose page reads one: its two grips, its d-pad and two of its buttons.
@@ -191,7 +191,6 @@ export function showRoomButton(v: View, room: Room): void {
   let lacks = ''; // what the line under the button says of a player's copy of the game that lacks the room's map
   if (!open) m = gameButton(v, room);
   else if (!canRun && !v.you.windows && !pc) m = { label: "Can't play in this browser", disabled: true };
-  else if (onMac && room.of === 't7') m = { label: "Can't play on a Mac", disabled: true };
   else {
     // No one can be ready while all of the server's games are running (server/rooms.go: full), or while the room has
     // fewer players than a game needs.
@@ -211,7 +210,7 @@ export function showRoomButton(v: View, room: Room): void {
     // is then not ready until the host picks another map. Where the server sends the game's files, the button is
     // Download: it opens the launcher, which downloads the map into the game files that it downloaded, or asks
     // whether to download the server's game files and use them in place of the player's own copy.
-    if (pc && launcherStarts(room.of) && !v.you.ready && !handOn()) {
+    if (pc && launcherOn() && !v.you.ready && !handOn()) {
       const mine = room.members.find((x) => x.id === me.id);
       const says = launcherSays(v, false);
       if (says) m = says;
@@ -254,7 +253,7 @@ export function showRoomButton(v: View, room: Room): void {
  */
 function showLaunch(v: View, room: Room): void {
   const b = $('launchgame');
-  const shows = ownPC(room.of) && launcherStarts(room.of) && !handOn() && !(onMac && room.of === 't7');
+  const shows = ownPC(room.of) && launcherOn() && !handOn();
   b.classList.toggle('hidden', !shows);
   if (!shows) return;
   const mine = room.members.find((x) => x.id === me.id);
@@ -300,7 +299,7 @@ function gameButton(v: View, room: Room): RoomButton {
   // nothing more. A player who joins by hand, with that checkbox checked, gets no launcher, as at the Ready button
   // (showRoomButton).
   if (mine && mine.inGame) return said('In game');
-  if (!launcherStarts(room.of) || handOn()) return said('Join by hand');
+  if (!launcherOn() || handOn()) return said('Join by hand');
   // Their launcher has started their game, which is on its way in.
   if (v.you.launcher && v.you.launcherDoing) return said(v.you.launcherDoing + '...');
   return { label: 'Join the game', does: 'launch', primary: true };
@@ -325,7 +324,7 @@ export function showPC(v: View, room: Room): void {
   // Checked, it shows the line that joins by hand, and the room's button opens no launcher (showRoomButton), nor does
   // the box say where to get one. Where no launcher starts the game, joining by hand is the only way: the line is
   // there, and no checkbox.
-  const starts = launcherStarts(room.of);
+  const starts = launcherOn();
   const byHand = !starts || handOn();
   $('pchandrow').classList.toggle('hidden', !starts);
   $('pchandline').classList.toggle('hidden', !byHand);
@@ -388,16 +387,16 @@ export function showInstall(v: View, wanted: boolean, of = 't6'): void {
   const kind = (line ? 'mac ' : 'pc ') + of;
   if (about.dataset.of !== kind) {
     about.dataset.of = kind;
-    about.replaceChildren(...inWords(line ? ABOUT_MAC : aboutPC(of)));
+    about.replaceChildren(...inWords(line ? aboutMac(of) : aboutPC(of)));
   }
   for (const b of $('pcinstall').querySelectorAll('button.what')) b.setAttribute('aria-expanded', String(aboutShown));
 }
 
 // What the launcher is, which the "?" shows (showPC): text, and the names of what the launcher installs, each with its
 // site. The words name no game, as the launcher starts more than one, but for the client that the game of (installOf)
-// plays on (titles.ts: CLIENTS). A Mac's are of what the line for Terminal installs (launcher/mac.sh), which is for
-// Black Ops II alone. The app that removes the launcher there is "run": opened, it could be taken for the launcher's
-// menu in the menu bar.
+// plays on (titles.ts: CLIENTS). A Mac's are of what the line for Terminal installs (launcher/mac.sh), and of what the
+// launcher then installs for Black Ops III: BOIII, and Steam, which BOIII asks for (launcher/boiii_mac.go). The app
+// that removes the launcher there is "run": opened, it could be taken for the launcher's menu in the menu bar.
 export type Words = (string | [name: string, href: string] | { text: string; hint: string })[];
 export const PLUTONIUM: [string, string] = CLIENTS.t6;
 const aboutPC = (of: string): Words => ['Zombies Launcher is a small program that helps start the game on this PC ' +
@@ -409,10 +408,11 @@ const BY_HAND: Record<string, Words> = {
   t7: ['Start Black Ops III with ', ['BOIII', 'https://github.com/Ezz-lol/boiii-free/releases/latest'],
     " (its boiii.exe goes in the game's folder). Once the room's game is up, type this in the game's console:"],
 };
-const ABOUT_MAC: Words = ['This script installs Zombies Launcher: a small program that helps start the game on this ' +
-  'Mac and connects it to the room. It also installs the required game client (', PLUTONIUM, ') and its Mac ' +
-  'compatibility tool (', ['plutonium-mac-aio', 'https://github.com/LuidgiAlt/plutonium-mac-aio'], '). That can ' +
-  'take a few minutes. To uninstall the launcher, run the "Zombies Launcher" app.'];
+const aboutMac = (of: string): Words => ['This script installs Zombies Launcher: a small program that helps start ' +
+  'the game on this Mac and connects it to the room. It also installs the required game client (',
+  CLIENTS[of] || PLUTONIUM, of === 't7' ? '), Steam, which that client asks for, and a Mac compatibility tool ('
+    : ') and its Mac compatibility tool (', ['plutonium-mac-aio', 'https://github.com/LuidgiAlt/plutonium-mac-aio'],
+  '). That can take a few minutes. To uninstall the launcher, run the "Zombies Launcher" app.'];
 let aboutShown = false; // whether the "?" was clicked, and shows it
 
 /**

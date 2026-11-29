@@ -188,6 +188,57 @@ func startConsole(exe, commandLine, dir string, hidden bool) (game, error) {
 	return p, nil
 }
 
+// unixFile returns a file of the Mac's, by its path there, as the launcher reaches it in Wine: on drive Z, which is
+// the Mac's whole disk.
+func unixFile(file string) string { return "Z:" + strings.ReplaceAll(file, "/", `\`) }
+
+// Go's net package makes no UDP socket in Wine, which the launcher runs in on a Mac. It sets two options on each
+// such socket as it makes it, and fails with the error of the second, SIO_UDP_NETRESET, which Wine doesn't have
+// (Windows' error 10045, in the Wine of November 2026). The launcher asks a game on BOIII over UDP whether it is at
+// its menu yet (probeBoiii), and finds the game a free port (freeUDPPort). Where Go's package can't, these do both
+// with Winsock's own calls, which set no option: winsockPort returns a free UDP port, and winsockAsk sends packet to
+// the PC's own UDP port and returns the answer that comes within wait. The net package has started Winsock by then.
+func winsockPort() (int, error) {
+	s, err := windows.Socket(windows.AF_INET, windows.SOCK_DGRAM, windows.IPPROTO_UDP)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.Closesocket(s)
+	if err := windows.Bind(s, &windows.SockaddrInet4{}); err != nil {
+		return 0, err
+	}
+	name, err := windows.Getsockname(s)
+	if err != nil {
+		return 0, err
+	}
+	at, ok := name.(*windows.SockaddrInet4)
+	if !ok || at.Port == 0 {
+		return 0, errors.New("the socket has no port")
+	}
+	return at.Port, nil
+}
+
+func winsockAsk(port int, packet []byte, wait time.Duration) ([]byte, error) {
+	s, err := windows.Socket(windows.AF_INET, windows.SOCK_DGRAM, windows.IPPROTO_UDP)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.Closesocket(s)
+	// Winsock takes the time that a read may take in milliseconds
+	if err := windows.SetsockoptInt(s, windows.SOL_SOCKET, windows.SO_RCVTIMEO, int(max(wait.Milliseconds(), 1))); err != nil {
+		return nil, err
+	}
+	if err := windows.Sendto(s, packet, 0, &windows.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, 4096)
+	n, _, err := windows.Recvfrom(s, buf, 0)
+	if err != nil {
+		return nil, err
+	}
+	return buf[:n], nil
+}
+
 // process is a program that the launcher started. pid is its process's ID, and h its process. job is the job that has
 // the process and the programs it starts, when Windows gave it one. boiii marks BOIII, whose console is a window of
 // its own (boiii_windows.go).

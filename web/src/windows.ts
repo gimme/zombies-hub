@@ -81,12 +81,6 @@ export const onMac = ((): boolean => {
 export const launcherOn = (): boolean => !!served.launcher;
 
 /**
- * Whether the launcher starts a game on this computer: any that it starts on a PC, and Black Ops II on a Mac, where
- * Black Ops III doesn't run.
- */
-export const launcherStarts = (of?: string): boolean => launcherOn() && !(onMac && of === 't7');
-
-/**
  * The line that installs the launcher on a Mac, for Terminal, or '' on another system and until the server has said
  * where the script is. bash runs the script that curl fetches. The script then has its own text, which it keeps for
  * the launcher's links (launcher/mac.sh: keep_script).

@@ -2,7 +2,10 @@
 
 package main
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // The launcher is a Windows program, like the game. On other systems it builds only for its tests, and starts
 // nothing.
@@ -20,6 +23,18 @@ func steamCopies(*title) []string { return nil }
 func steamInstalled() bool { return false }
 
 func startProgram(exe, commandLine, dir string) (game, error) { return nil, errWindows }
+
+func unixFile(file string) string { return file }
+
+func winsockPort() (int, error) { return 0, errWindows }
+
+func winsockAsk(port int, packet []byte, wait time.Duration) ([]byte, error) { return nil, errWindows }
+
+func registerSteam() error { return errWindows }
+
+func ownDesktop() {}
+
+func standInDecoder(on bool) error { return errWindows }
 
 func presses(id string) (join, solo <-chan struct{}) { return nil, nil }
 

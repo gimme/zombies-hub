@@ -10,13 +10,13 @@
 # commands are for when something goes wrong. It has run on one Mac, an M3 Pro, in November 2026. The commands, each
 # after "bash ~/Library/Application\ Support/Zombies\ Launcher/zombies-launcher-mac.sh":
 #
-#   setup [<Black Ops II folder>]   install the launcher, or bring it up to date; with no command, the script does this
-#   folder <Black Ops II folder>    point the launcher at a copy of the game
+#   setup [<game folder>]           install the launcher, or bring it up to date; with no command, the script does this
+#   folder <game folder>            point the launcher at a copy of Black Ops II, or of Black Ops III
 #   link <link>                     start the launcher with a link, as a room's Connect button or Play local does
 #   game [<name>]                   start Black Ops II by hand, without the launcher
 #   check <host>[:<port>]           see whether the launcher reaches a server, from Terminal and through the app
 #   log                             show the end of the launcher's log and of Wine's
-#   stop                            close the launcher, the game and Wine
+#   stop                            close the launcher, the games and Wine
 #   uninstall                       remove the launcher
 #
 # The launcher is a Windows program, like the game (main.go). On a Mac both run in the Wine of plutonium-mac-aio
@@ -52,9 +52,16 @@
 #     takes the link from the browser and runs the script's link command with it. Opened by hand, the app says where
 #     it starts from, and offers to remove the launcher (uninstall), so that a player needs no Terminal for that.
 #
-# The game needs Black Ops II's Windows files on the Mac: a copy of the game's folder from a Windows PC, which setup
-# and folder take, or the server's files, which the launcher downloads where the server sends them. setup also looks
-# where Steam for Mac would have the game.
+# A game needs its Windows files on the Mac: a copy of the game's folder from a Windows PC, which setup and folder
+# take, or the server's files, which the launcher downloads where the server sends them. setup also looks where Steam
+# for Mac would have Black Ops II.
+#
+# Black Ops III plays in the same Wine and the same prefix, on BOIII, which the launcher starts there as it does on
+# Windows (launcher/boiii_mac.go). BOIII starts no game where Steam is not installed, so the launcher installs Steam
+# in the prefix itself, with Valve's installer, and never starts it. plutonium-mac-aio's own launch.sh removes Steam
+# from the prefix each time it starts (steam_clear), for Plutonium's own launcher: the launcher installs it again
+# before the next game of Black Ops III. Black Ops II, as the launcher starts it, plays with Steam there. Nothing of
+# this is the script's to do: the launcher updates itself, and this script does not.
 #
 # link starts the launcher in the prefix with the settings that the game needs (wine_env, profile). Those are
 # plutonium-mac-aio's own, from its lib/env.sh and launch.sh at the commit below. Its launch.sh can't be used as it
@@ -71,8 +78,9 @@ set -o pipefail
 # The script's version, which it gives the launcher as it starts it (wine_env). The launcher updates itself and the
 # script does not, so a launcher that needs a later script ends, and the room shows the line that runs the latest one
 # (launcher/mac.go). Raise it, and macNeeds there, when a change here is one that the launcher or the game needs, as
-# another commit of plutonium-mac-aio is.
-mac_version=1
+# another commit of plutonium-mac-aio is. Version 2 is the first for Black Ops III: it sets what GStreamer needs, for
+# that game's videos (wine_env).
+mac_version=2
 # plutonium-mac-aio, pinned: setup runs its scripts and its Wine, and those check their own downloads by hash.
 aio_repo=https://github.com/LuidgiAlt/plutonium-mac-aio
 aio_commit=0b2a40463a2e4f22c43ca547329658bb4ea7cec4
@@ -91,7 +99,7 @@ updater_url=https://cdn.plutonium.pw/updater/plutonium.exe
 app_name="Zombies Launcher" # the launcher's name, and its folder's (update.go: appName)
 # What macOS shows when it asks whether the app may use the microphone. An AppleScript app's own text says that the
 # script needs it to run, which the game does not.
-microphone="Black Ops II uses the microphone for voice chat. Not required."
+microphone="The game uses the microphone for voice chat. Not required."
 exe_name=zombies-launcher.exe
 
 home="$HOME/Library/Application Support/$app_name"
@@ -198,6 +206,16 @@ wine_env() {
     # MoltenVK, which Wine loads for each program, prints only its errors. It otherwise lists the GPU's features each
     # time, a hundred lines in wine.log.
     export MVK_CONFIG_LOG_LEVEL=1
+    # For the videos of Black Ops III. Wine decodes video with GStreamer, through a module that plutonium-mac-aio's
+    # Wine is built without, and that is to be added to it: the launcher looks for it in the folder of Wine's Mac
+    # libraries, which WINEDLLPATH above names (launcher/mac.go: macVideos). The module finds GStreamer's libraries
+    # and its plugins by these two variables, in the folders where plutonium-mac-aio's wrapper has them already. They
+    # are set from this version on, though no Wine has the module yet, so that adding it needs no other script: the
+    # script is the part that does not update itself. Both games started with them set, on an M3 Pro in November
+    # 2026. The folders that macOS looks in where the variable is not set stay, after the wrapper's.
+    gst=$aio/runner/Sikarugir.app/Contents/Frameworks/GStreamer.framework/Libraries
+    export DYLD_FALLBACK_LIBRARY_PATH="$gst:$HOME/lib:/usr/local/lib:/usr/lib"
+    export GST_PLUGIN_PATH="$gst/gstreamer-1.0"
     # The launcher is a Go program. To switch a busy thread to another task, Go suspends the thread and changes where
     # it runs on (SuspendThread, SetThreadContext). In this Wine that crashed the launcher seven seconds into a
     # download, in Go's scheduler ("unexpected signal during runtime execution"), with the thread that hashed the
@@ -233,37 +251,43 @@ profile() {
 # win_path prints a Mac folder as a program in Wine sees it: Wine's drive Z is the Mac's whole disk.
 win_path() { printf 'Z:%s\n' "$1" | tr / '\\'; }
 
-# has_t6 is the launcher's own test of a copy of Black Ops II (files.go: hasT6).
+# has_t6 and has_t7 are the launcher's own tests of a copy of Black Ops II and of Black Ops III (title.go: titleT6,
+# titleT7).
 has_t6() { [ -f "$1/zone/all/patch_zm.ff" ] && [ -f "$1/binkw32.dll" ]; }
+has_t7() { [ -f "$1/zone/zm_common.ff" ] && [ -f "$1/BlackOps3.exe" ]; }
 
-# game_folder prints dir as a full path, when it is a copy of Black Ops II that the game can read. The game reads no
-# file under a folder with a letter other than plain ASCII (files.go: plain).
+# game_folder prints dir as a full path, when it is a copy of Black Ops II or of Black Ops III that the game can read.
+# The game reads no file under a folder with a letter other than plain ASCII (files.go: plain).
 game_folder() {
     local dir=$1
     [ -d "$dir" ] || die "there is no folder $dir"
     dir=$(cd "$dir" && pwd)
-    has_t6 "$dir" || die "$dir is not Black Ops II's folder. It is the folder with t6zm.exe and zone in it."
+    has_t6 "$dir" || has_t7 "$dir" || die "$dir is not the folder of Black Ops II or of Black Ops III. It is the" \
+        "folder with t6zm.exe or BlackOps3.exe in it, and zone."
     if printf %s "$dir" | LC_ALL=C grep -q '[^ -~]'; then
         die "the game can't read $dir: the path has a character other than A to Z. Move the game's folder."
     fi
     echo "$dir"
 }
 
-# set_folder makes dir, which game_folder printed, the player's own copy of the game: it puts the folder into the
-# launcher's config as "t6" (config.go), which is launcher.json as Go writes it, a member to a line. It keeps the
-# config's other members. It also notes the folder for game.
+# set_folder makes dir, which game_folder printed, the player's own copy of the game that it is a copy of: it puts
+# the folder into the launcher's config as "t6" or "t7" (config.go), which is launcher.json as Go writes it, a member
+# to a line. It keeps the config's other members. It also notes a folder of Black Ops II for game.
 set_folder() {
-    local dir=$1 value file=$launcher_dir/launcher.json
+    local dir=$1 key=t6 game="Black Ops II" value file=$launcher_dir/launcher.json
+    if ! has_t6 "$dir"; then
+        key=t7 game="Black Ops III"
+    fi
     value=$(win_path "$dir" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g') # as a JSON string
     mkdir -p "$launcher_dir"
     if [ -f "$file" ] && [ "$(sed -n '1p' "$file")" = "{" ] && [ "$(sed -n '$p' "$file")" = "}" ]; then
-        T6=$value awk '
+        KEY=$key FOLDER=$value awk '
             { line[NR] = $0 }
             END {
                 n = 0
-                for (i = 2; i < NR; i++) if (line[i] !~ /^  "t6": /) keep[++n] = line[i]
+                for (i = 2; i < NR; i++) if (index(line[i], "  \"" ENVIRON["KEY"] "\": ") != 1) keep[++n] = line[i]
                 print "{"
-                printf "  \"t6\": \"%s\"%s\n", ENVIRON["T6"], (n ? "," : "")
+                printf "  \"%s\": \"%s\"%s\n", ENVIRON["KEY"], ENVIRON["FOLDER"], (n ? "," : "")
                 for (i = 1; i <= n; i++) {
                     if (i == n) sub(/,$/, "", keep[i])
                     print keep[i]
@@ -271,11 +295,13 @@ set_folder() {
                 print "}"
             }' "$file" > "$file.mac"
     else
-        printf '{\n  "t6": "%s"\n}\n' "$value" > "$file.mac"
+        printf '{\n  "%s": "%s"\n}\n' "$key" "$value" > "$file.mac"
     fi
     mv -f "$file.mac" "$file"
-    printf '%s\n' "$dir" > "$home/t6-folder"
-    say "Black Ops II: $dir"
+    if [ "$key" = t6 ]; then
+        printf '%s\n' "$dir" > "$home/t6-folder"
+    fi
+    say "$game: $dir"
 }
 
 # t6_folder prints the game folder that game starts from: the one that set_folder noted, or else the game files that
@@ -556,10 +582,10 @@ cmd_running() {
 }
 
 cmd_setup() {
-    local t6=${1:-} steam="$HOME/Library/Application Support/Steam/steamapps/common/Call of Duty Black Ops II"
+    local own=${1:-} steam="$HOME/Library/Application Support/Steam/steamapps/common/Call of Duty Black Ops II"
     [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || die "this is for a Mac with Apple Silicon (M1 or later)"
-    if [ -n "$t6" ]; then
-        t6=$(game_folder "$t6")
+    if [ -n "$own" ]; then
+        own=$(game_folder "$own")
     fi
     # plutonium-mac-aio's Wine is an Intel program, which a Mac with Apple Silicon runs with Rosetta. A Mac that has
     # never run one has no Rosetta yet, and installs it when asked.
@@ -578,11 +604,11 @@ cmd_setup() {
     link_folder
     get_launcher
     get_updater || true # the launcher needs none: it is for plutonium-mac-aio's launch.sh
-    if [ -n "$t6" ]; then
-        set_folder "$t6"
+    if [ -n "$own" ]; then
+        set_folder "$own"
     elif ! t6_folder > /dev/null && has_t6 "$steam"; then
-        t6=$(game_folder "$steam")
-        set_folder "$t6"
+        own=$(game_folder "$steam")
+        set_folder "$own"
     fi
     make_app
     # As on Windows (update.go: install), setup says only that it is done. The room's page leads the player from
@@ -775,15 +801,15 @@ cmd_stop() {
 # launcher downloaded into its folder (files.go: downloads), with their size, as the launcher's own uninstall does on
 # Windows (update.go). It also names what stays.
 asking() {
-    local files=$home/t6 size
+    local size
     echo "Uninstall $app_name?"
     echo
-    if [ -d "$files" ]; then
-        size=$(du -sk "$files" | awk '{
-            bytes = $1 * 1024
-            if (bytes >= 1e9) printf "%.1f GB", bytes / 1e9
-            else printf "%.0f MB", bytes / 1e6
-        }')
+    if [ -d "$home/t6" ] || [ -d "$home/t7" ]; then
+        size=$(du -sk "$home/t6" "$home/t7" 2> /dev/null | awk '{ bytes += $1 * 1024 }
+            END {
+                if (bytes >= 1e9) printf "%.1f GB", bytes / 1e9
+                else printf "%.0f MB", bytes / 1e6
+            }')
         echo "This also deletes the game files that it downloaded ($size)."
     fi
     echo "Plutonium stays, in $aio_name in your home folder."
@@ -791,8 +817,10 @@ asking() {
 
 # cmd_uninstall removes what setup made of the launcher: the app, the launcher's folder, which has its program, its
 # config and log, and the game files that it downloaded, and the link to that folder in the prefix. plutonium-mac-aio
-# stays, with its Wine and with Plutonium, as Plutonium stays on Windows (update.go: uninstall). A copy of the game
-# elsewhere on the Mac stays too, and Rosetta, which is macOS's own. uninstall asks first, in Terminal. For the app,
+# stays, with its Wine and with Plutonium, as Plutonium stays on Windows (update.go: uninstall). So does what the
+# launcher put in its prefix for Black Ops III: BOIII's data, as on Windows, and Steam, which plutonium-mac-aio's own
+# launch.sh removes when it next starts. A copy of a game elsewhere on the Mac stays too, and Rosetta, which is
+# macOS's own. uninstall asks first, in Terminal. For the app,
 # which asks in a dialog (make_app), "uninstall ask" prints the question and "uninstall yes" removes without it.
 cmd_uninstall() {
     local answer=${1:-} data

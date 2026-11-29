@@ -152,6 +152,22 @@ func packsFor(list *launcherapi.Files, zones []string, dir string, n need) (pack
 	return packs, bytes
 }
 
+// listOf asks the server for the list of the game files of the title t, as this launcher takes them. On a Mac whose
+// Wine decodes no video (noVideos), it takes none of Black Ops III's videos: the game plays none there, and one in
+// its folder crashes it (macFolder). A sync so downloads none, and removes those that a sync from before left in the
+// folder, by the launcher's record of them. The sizes that the launcher says of a download are without them too. Once
+// that Wine decodes video, the list is the server's again, and the next sync downloads the videos.
+func (la *launcher) listOf(ctx context.Context, srv *server, t *title) (*launcherapi.Files, error) {
+	list, err := srv.files(ctx, t)
+	if err != nil || !la.noVideos() || t != titleT7 {
+		return list, err
+	}
+	list.Files = slices.DeleteFunc(list.Files, func(f launcherapi.File) bool {
+		return strings.HasPrefix(strings.ToLower(f.Path), "video/")
+	})
+	return list, nil
+}
+
 // gameFiles returns the folder of the game files of the run's title that the player's game runs on. It is the
 // player's own copy, as it is, when they have one. Otherwise, when the server sends the title's game files, it is the
 // launcher's folder. The launcher downloads that folder from the server and keeps it the same as the server's (sync):
@@ -196,7 +212,7 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 		}
 		return "", fmt.Errorf("Couldn't find %s on this PC. Install it from Steam, then try again.", t.name)
 	}
-	list, err := srv.files(ctx, t)
+	list, err := la.listOf(ctx, srv, t)
 	if err != nil {
 		return "", err
 	}
@@ -280,7 +296,7 @@ func (la *launcher) askMissing(ctx context.Context, srv *server, l link, says la
 	if !clicked || !la.boxes || !says.Downloads || n.zone != "" && hasZone(own, n.zone) || n.zone == "" && n.pack == "" {
 		return own, nil
 	}
-	list, err := srv.files(ctx, t)
+	list, err := la.listOf(ctx, srv, t)
 	if err != nil {
 		return "", err
 	}

@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -130,4 +132,68 @@ func steamInstalled() bool {
 		}
 	}
 	return false
+}
+
+var getDesktopWindow = user32.NewProc("GetDesktopWindow")
+
+// ownDesktop has Wine start the program that keeps a prefix's desktop (explorer.exe /desktop) now, as a child of
+// this program. Wine starts it for the first program of a prefix that asks for the desktop's window, as that
+// program's child. Where that was a game, the desktop's program was in the game's job (startProgram), and stayed
+// there once the game was closed: the job then never was without a program, and the game passed for one that still
+// ran (process.running). A launcher on a Mac asks as it starts, before any game. On Windows the call starts nothing.
+func ownDesktop() { getDesktopWindow.Call() }
+
+// steamKey is the registry key of all users where Steam's installer says where Steam is, and BOIII reads it. Steam is
+// a 32-bit program, so the key is among those of 32-bit programs.
+const steamKey = `SOFTWARE\Valve\Steam`
+
+// registerSteam writes Steam's folder into the registry, for a Steam that is in the folder where Valve's installer
+// puts it, and that the registry doesn't name. The launcher does that in its Wine prefix on a Mac (installSteam),
+// where the registry of all users is the prefix's own. On Windows that registry is the administrator's to write, and
+// Steam's installer is run by one.
+func registerSteam() error {
+	dir := filepath.Join(os.Getenv("ProgramFiles(x86)"), "Steam")
+	if !isFile(filepath.Join(dir, "steam.exe")) {
+		return fmt.Errorf("no steam.exe in %s", dir)
+	}
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, steamKey, registry.SET_VALUE|registry.WOW64_32KEY)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.SetStringValue("InstallPath", dir)
+}
+
+// Black Ops III asks Windows for its H.264 decoder as it starts (CLSID_CMSH264DecoderMFT). Where it gets none it
+// shows a box, "Black Ops III requires installation of the Windows Media Feature Pack", and starts no game.
+// plutonium-mac-aio builds its Wine without GStreamer and FFmpeg, so that Wine has no such decoder: Wine's own class
+// for it is the GStreamer module's (h264Decoder), which is not registered there. The registry's TreatAs for that
+// class has Windows hand out another class in its place: the video mixer of Wine's evr.dll, which is there in every
+// Wine. It decodes nothing, and the game is content to have got it. The game then has to play no video (macFolder).
+const (
+	h264Decoder = `{1f1e273d-12c0-4b3a-8e9b-1933c2498aea}`
+	evrMixer    = `{E474E05A-AB65-4F6A-827C-218B1BAAF31F}`
+)
+
+// standInDecoder registers the stand-in for the H.264 decoder (on), or takes it away, for the 64-bit programs of the
+// Wine prefix that the launcher runs in on a Mac, which the game is one of. A Wine that decodes video is to have none: the
+// stand-in would answer in the real decoder's place. A prefix that is as asked is left as it is.
+func standInDecoder(on bool) error {
+	const key = `Software\Classes\CLSID\` + h264Decoder + `\TreatAs`
+	if !on {
+		err := registry.DeleteKey(registry.LOCAL_MACHINE, key)
+		if err == registry.ErrNotExist {
+			return nil
+		}
+		return err
+	}
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, key, registry.QUERY_VALUE|registry.SET_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if has, _, err := k.GetStringValue(""); err == nil && strings.EqualFold(has, evrMixer) {
+		return nil
+	}
+	return k.SetStringValue("", evrMixer)
 }

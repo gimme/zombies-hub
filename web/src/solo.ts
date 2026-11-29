@@ -38,7 +38,7 @@ import { bo1Settings } from './settings';
 import { menuSound } from './sounds';
 import { store } from './storage';
 import { bytesText, CLIENTS, mapsOf, ownPC, titleName } from './titles';
-import { launcherSays, launcherSeen, launcherStarts, onMac, type OnPC, onPC, openLauncher } from './windows';
+import { launcherOn, launcherSays, launcherSeen, onMac, type OnPC, onPC, openLauncher } from './windows';
 
 /** How the view's button gets the map, while the store lacks it: 'download' or 'import' (files.ts: mapButton). */
 export let soloGets = '';
@@ -60,7 +60,7 @@ export let soloConnects = false;
  */
 function offersPC(v: View, of: string): boolean {
   if (offline) return store.get('zombies-solo-' + of) === '1';
-  const offers = hasTitle(v.maps, of) && launcherStarts(of);
+  const offers = hasTitle(v.maps, of) && launcherOn();
   if (Object.keys(served).length) store.set('zombies-solo-' + of, offers ? '1' : '');
   return offers;
 }
@@ -177,8 +177,10 @@ function showSoloPC(v: View, of: string): void {
     desc.dataset.of = of;
     desc.replaceChildren(`Launches the game on this ${onMac ? 'Mac' : 'PC'} through `, site(CLIENTS[of]),
       of === 't6' ? ', in LAN mode. Offline, and no account needed.'
-        // BOIII starts no game on a PC without Steam (launcher/boiii.go: errNoSteam)
-        : ". Steam must be installed, but doesn't need to be running. No account needed.");
+        // BOIII starts no game on a PC without Steam (launcher/boiii.go: errNoSteam). On a Mac the launcher
+        // installs Steam itself, where the game runs (launcher/boiii_mac.go).
+        : onMac ? '. No account needed.'
+          : ". Steam must be installed, but doesn't need to be running. No account needed.");
     desc.scrollTop = 0;
   }
   desc.classList.remove('hidden');

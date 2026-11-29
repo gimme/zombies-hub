@@ -219,9 +219,19 @@ type launcher struct {
 	// programs has each title's own programs, by the title's id: the only programs the launcher accepts from a
 	// server. It maps each program's path, in lowercase, to its hash (programs.go).
 	programs map[string]map[string]string
-	// mac is the version of the script that started the launcher on a Mac (mac.go), or "" where none did.
-	mac string
+	// mac is the version of the script that started the launcher on a Mac (mac.go), or "" where none did. macVideos
+	// is whether the Wine of that Mac decodes video (mac.go: macVideos). The next two are for Black Ops III there
+	// (boiii_mac.go): installSteam installs Steam in the Wine prefix that the launcher runs in, with Valve's
+	// installer, which it keeps as the file setup, and standIn registers the stand-in for Windows' video decoder
+	// there, or takes it away.
+	mac          string
+	macVideos    bool
+	installSteam func(ctx context.Context, setup string) error
+	standIn      func(on bool) error
 }
+
+// noVideos reports whether the games' videos don't play here: on a Mac whose Wine decodes none (mac.go: macVideos).
+func (la *launcher) noVideos() bool { return la.mac != "" && !la.macVideos }
 
 // makerKey is the public half of the key that the launcher's maker signs its builds with (release.pub, which make
 // launcher-key writes). version is the number of this build. The release workflow sets it to the number in the
@@ -297,7 +307,13 @@ func main() {
 	la.key, _ = release.ParsePublic(makerKey)
 	la.version, _ = strconv.ParseInt(version, 10, 64)
 	la.programs = ownPrograms()
-	la.mac = os.Getenv(macEnv)
+	la.mac, la.macVideos, la.standIn = os.Getenv(macEnv), macVideos(os.Getenv(macEngineEnv)), standInDecoder
+	la.installSteam = func(ctx context.Context, setup string) error {
+		return installSteam(ctx, la.client, steamSetup, setup)
+	}
+	if la.mac != "" {
+		ownDesktop()
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	la.quit = cancel
@@ -1393,7 +1409,7 @@ func (la *launcher) getPicked(ctx context.Context, srv *server, from, mapName st
 	zones := info(play, t).Zones
 	release := filesTurn(func() {})
 	defer release()
-	list, err := srv.files(ctx, t)
+	list, err := la.listOf(ctx, srv, t)
 	if err != nil {
 		return
 	}

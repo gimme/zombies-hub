@@ -15,7 +15,9 @@ import (
 	"zombies/internal/plutonium"
 )
 
-// The Mac's script is of the version that the launcher needs at least, and gives the launcher its version.
+// The Mac's script is of the version that the launcher needs at least, and gives the launcher its version. It names
+// the folders of Wine's libraries, where the launcher looks for the module that decodes video, and sets what that
+// module needs.
 func TestMacScript(t *testing.T) {
 	data, err := os.ReadFile("mac.sh")
 	if err != nil {
@@ -28,8 +30,14 @@ func TestMacScript(t *testing.T) {
 	if v, _ := strconv.Atoi(string(m[1])); v < macNeeds {
 		t.Errorf("mac.sh is of version %d, and the launcher needs %d", v, macNeeds)
 	}
-	if !bytes.Contains(data, []byte("export "+macEnv+"=$mac_version\n")) {
-		t.Errorf("mac.sh doesn't give the launcher its version in %s", macEnv)
+	for _, line := range []string{
+		"export " + macEnv + "=$mac_version",
+		"export " + macEngineEnv + `="$engine/lib/wine/x86_64-windows:$engine/lib/wine/x86_64-unix"`,
+		`export DYLD_FALLBACK_LIBRARY_PATH="$gst:$HOME/lib:/usr/local/lib:/usr/lib"`, `export GST_PLUGIN_PATH="$gst/gstreamer-1.0"`,
+	} {
+		if !bytes.Contains(data, []byte("\n    "+line+"\n")) {
+			t.Errorf("mac.sh has no line %q, which the launcher goes by", line)
+		}
 	}
 	for mac, old := range map[string]bool{"": false, strconv.Itoa(macNeeds): false, strconv.Itoa(macNeeds + 1): false,
 		strconv.Itoa(macNeeds - 1): true, "two": true} {

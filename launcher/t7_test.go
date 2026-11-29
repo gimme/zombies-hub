@@ -322,7 +322,8 @@ func TestBoiiiTypesWhenTheGameTakesIt(t *testing.T) {
 	}
 }
 
-// A PC without Steam starts no Black Ops III, and no Mac does: the launcher says so, and gets nothing.
+// A PC without Steam starts no Black Ops III: the launcher says so, and gets nothing. On a Mac the launcher installs
+// Steam itself (TestBoiiiOnAMac).
 func TestBoiiiNeedsSteam(t *testing.T) {
 	l := newFakeServer(t)
 	l.play = t7Play(l, "zone/zm_factory.ff", &launcherapi.Game{ID: "first", Port: l.port(), Password: "pw", Name: "Ann"})
@@ -331,12 +332,6 @@ func TestBoiiiNeedsSteam(t *testing.T) {
 	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 ||
 		!strings.Contains(tl.out.String(), "needs Steam") || len(tl.updater.Asked()) != 0 {
 		t.Errorf("on a PC without Steam: %d, started %+v\n%s", code, tl.started, tl.out)
-	}
-	tl = newT7Launcher(t, "")
-	tl.mac = "1"
-	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 ||
-		!strings.Contains(tl.out.String(), "doesn't run on a Mac") {
-		t.Errorf("on a Mac: %d, started %+v\n%s", code, tl.started, tl.out)
 	}
 }
 

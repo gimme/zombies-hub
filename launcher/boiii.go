@@ -48,12 +48,17 @@ var errNoSteam = errors.New("Black Ops III needs Steam on this PC: BOIII, which 
 // haveBoiii makes sure that the PC has what starts Black Ops III: Steam, which BOIII asks for whoever owns the game,
 // and BOIII's program, in the launcher's folder. A PC that has the program is left as it is, and the launcher
 // contacts no one: BOIII brings itself up to date as it starts.
+//
+// A PC's player installs Steam. On a Mac the launcher installs it itself, in the Wine prefix that it runs in, where
+// no player can (macSteam).
 func (la *launcher) haveBoiii(ctx context.Context, srv *server) error {
-	if la.mac != "" {
-		return errors.New("Black Ops III doesn't run on a Mac.")
-	}
 	if la.steam != nil && !la.steam() {
-		return errNoSteam
+		if la.mac == "" {
+			return errNoSteam
+		}
+		if err := la.macSteam(ctx, srv); err != nil {
+			return err
+		}
 	}
 	if isFile(filepath.Join(la.boiii, boiii.Exe)) {
 		return nil
@@ -104,10 +109,14 @@ func setBoiiiName(dir, name string) error {
 	return writeFile(file, data)
 }
 
-// freeUDPPort returns a UDP port that nothing on the PC has now, for the game to take as its own.
+// freeUDPPort returns a UDP port that nothing on the PC has now, for the game to take as its own. In Wine, where Go's
+// net package makes no UDP socket, Winsock's own calls find one (winsockPort).
 func freeUDPPort() (int, error) {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{})
 	if err != nil {
+		if port, werr := winsockPort(); werr == nil {
+			return port, nil
+		}
 		return 0, err
 	}
 	defer conn.Close()
@@ -118,22 +127,12 @@ func freeUDPPort() (int, error) {
 // returns the map that the game says it is on. ok is false while the game doesn't answer: it is starting, or it has
 // been closed.
 func probeBoiii(port int) (mapName string, ok bool) {
-	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
-	if err != nil {
-		return "", false
-	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(400 * time.Millisecond))
-	if _, err := conn.Write([]byte("\xff\xff\xff\xffgetInfo zombies")); err != nil {
-		return "", false
-	}
-	buf := make([]byte, 4096)
-	n, err := conn.Read(buf)
+	said, err := askUDP(port, []byte("\xff\xff\xff\xffgetInfo zombies"), 400*time.Millisecond)
 	if err != nil {
 		return "", false
 	}
 	// "infoResponse", a line break, and then the info: \key\value\key\value
-	word, said, _ := bytes.Cut(bytes.TrimPrefix(buf[:n], []byte("\xff\xff\xff\xff")), []byte("\n"))
+	word, said, _ := bytes.Cut(bytes.TrimPrefix(said, []byte("\xff\xff\xff\xff")), []byte("\n"))
 	if string(bytes.TrimSpace(word)) != "infoResponse" {
 		return "", false
 	}
@@ -146,23 +145,57 @@ func probeBoiii(port int) (mapName string, ok bool) {
 	return "", true
 }
 
+// askUDP sends packet to the PC's own UDP port, and returns the answer that comes within wait. In Wine, where Go's
+// net package makes no UDP socket, Winsock's own calls do it (winsockAsk).
+func askUDP(port int, packet []byte, wait time.Duration) ([]byte, error) {
+	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	if err != nil {
+		return winsockAsk(port, packet, wait)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(wait))
+	if _, err := conn.Write(packet); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, 4096)
+	n, err := conn.Read(buf)
+	if err != nil {
+		return nil, err
+	}
+	return buf[:n], nil
+}
+
 // startBoiii starts the player's Black Ops III on the game files in dir, at its menu, to play under name. It returns
-// the game, which joins a room's game when a line is typed into its console (boiiiGame.join).
+// the game, which joins a room's game when a line is typed into its console (boiiiGame.join). On a Mac it gets the
+// Mac ready for the start first, and gives BOIII what it needs there (boiii_mac.go).
 func (la *launcher) startBoiii(dir, name string) (game, error) {
 	dir = strings.TrimRight(dir, `\/`)
 	exe := filepath.Join(la.boiii, boiii.Exe)
 	if strings.ContainsAny(exe+dir, "\"\r\n") || dir == "" {
 		return nil, fmt.Errorf("The game can't be started from the folder %q.", dir)
 	}
-	if err := setBoiiiName(dir, boiiiName(name)); err != nil {
+	mac := la.mac != ""
+	as := boiiiName(name)
+	if mac {
+		as = macName(as)
+	}
+	if err := setBoiiiName(dir, as); err != nil {
 		la.say("The game plays under the name it has: its settings couldn't be written (%v).", err)
 	}
 	port, err := freeUDPPort()
 	if err != nil {
 		return nil, fmt.Errorf("Black Ops III couldn't be started: no free UDP port for it (%v).", err)
 	}
-	g, err := la.start(exe, fmt.Sprintf(`"%s" -launch +set net_port %d`, exe, port), dir)
-	if err != nil {
+	if mac {
+		if err := la.macReady(dir); err != nil {
+			return nil, err
+		}
+	}
+	g, err := la.start(exe, boiiiLine(exe, port, mac), dir)
+	switch {
+	case err != nil && mac:
+		return nil, fmt.Errorf("BOIII couldn't be started: %v", err)
+	case err != nil:
 		return nil, fmt.Errorf("BOIII couldn't be started: %v\n\nIf your antivirus removed the file, add an exception "+
 			"for BOIII's folder:\n  %s", err, la.boiii)
 	}
@@ -172,6 +205,18 @@ func (la *launcher) startBoiii(dir, name string) (game, error) {
 	}
 	go b.watch()
 	return b, nil
+}
+
+// boiiiLine returns the command line that starts BOIII's program exe past its own launcher window, into the game at
+// its menu, with the UDP port that the game is to answer on (the comment at the top). console asks BOIII for its
+// console window, which it makes by itself on Windows. In Wine it makes none unless asked (BOIII's
+// src/client/component/console.cpp), and the launcher would have no window to type into.
+func boiiiLine(exe string, port int, console bool) string {
+	flags := "-launch"
+	if console {
+		flags += " -console"
+	}
+	return fmt.Sprintf(`"%s" %s +set net_port %d`, exe, flags, port)
 }
 
 // boiiiGame is a game on BOIII that the launcher started: the program, and how a line reaches its console at a

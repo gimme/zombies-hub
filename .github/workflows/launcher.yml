@@ -122,7 +122,7 @@ jobs:
             release/zombies-launcher-mac.sh release/zombies-launcher.png --clobber
           # The release that always has the latest version's files. The launcher goes first, and its statement last:
           # a launcher that reads the statement then finds the build it names in this version's release, above.
-          notes="The latest Zombies Launcher, version $VERSION. To install it on Windows, download zombies-launcher-setup.exe and run it. On a Mac, a Black Ops II room's page has the line to paste into Terminal, which runs zombies-launcher-mac.sh. The room's page links here, and installed launchers update themselves from here."
+          notes="The latest Zombies Launcher, version $VERSION. To install it on Windows, download zombies-launcher-setup.exe and run it. On a Mac, the page of a Black Ops II or Black Ops III room has the line to paste into Terminal, which runs zombies-launcher-mac.sh. The room's page links here, and installed launchers update themselves from here."
           if gh release view launcher >/dev/null 2>&1; then
             gh api --method PATCH "repos/$GH_REPO/git/refs/tags/launcher" -f sha="$GITHUB_SHA" -F force=true >/dev/null
             gh release upload launcher release/zombies-launcher-setup.exe release/zombies-launcher-mac.sh \
