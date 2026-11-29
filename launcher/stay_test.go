@@ -88,12 +88,11 @@ func TestLauncherStaysForTheNextGame(t *testing.T) {
 	if code := quit(); code != 0 || starts.Load() != 3 {
 		t.Errorf("quit: %d, after %d starts", code, starts.Load())
 	}
-	// it told the server that it was quit, as the last thing it said
-	l.mu.Lock()
-	said := slices.Clone(l.asked)
-	l.mu.Unlock()
-	if len(said) == 0 || said[len(said)-1] != "POST /launcher/stopped" {
-		t.Errorf("the launcher's last calls as it was quit: %q", said[max(0, len(said)-3):])
+	// it told the server that it was quit, as the last thing it sent. The call that it had open as it was quit, which
+	// it gave up, may reach the server after that one: the order in which the server takes them is not the test.
+	sent := tl.sent.calls()
+	if len(sent) == 0 || sent[len(sent)-1] != "POST /launcher/stopped" {
+		t.Errorf("the launcher's last calls as it was quit: %q", sent[max(0, len(sent)-3):])
 	}
 }
 

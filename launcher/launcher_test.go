@@ -224,7 +224,31 @@ type testLauncher struct {
 	// the stand-in for Plutonium's updater, and the revision it serves
 	updater  *plutoniumtest.Updater
 	revision *int
-	hidden   bool // its window is gone
+	hidden   bool       // its window is gone
+	sent     *sentCalls // the calls it sent, in the order it sent them
+}
+
+// sentCalls records the calls that a launcher sends, as method and path, in the order in which it sends them. A
+// server may take them in another order. When the launcher gives up a call that it has sent, and sends the next, the
+// first can reach the server after the second, over another connection.
+type sentCalls struct {
+	base http.RoundTripper
+	mu   sync.Mutex
+	sent []string
+}
+
+func (s *sentCalls) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.mu.Lock()
+	s.sent = append(s.sent, r.Method+" "+r.URL.Path)
+	s.mu.Unlock()
+	return s.base.RoundTrip(r)
+}
+
+// calls returns the calls sent so far.
+func (s *sentCalls) calls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.sent)
 }
 
 // press is the player pressing the room's button, which asks the launcher to join again.
@@ -280,11 +304,13 @@ func newTestLauncher(t *testing.T, answers string) *testLauncher {
 	revision := 1
 	updater := plutoniumtest.Serve(t, plutoniumFiles, &revision)
 	root := t.TempDir()
+	client := newClient()
 	tl := &testLauncher{out: &bytes.Buffer{}, button: make(chan struct{}, 1), solo: make(chan struct{}, 1),
-		updater: updater, revision: &revision}
+		updater: updater, revision: &revision, sent: &sentCalls{base: client.Transport}}
+	client.Transport = tl.sent
 	tl.launcher = &launcher{
 		home: filepath.Join(root, appName), plutonium: filepath.Join(root, "Plutonium"), manifest: updater.URL,
-		client: newClient(), in: bufio.NewReader(strings.NewReader(answers)), out: tl.out, status: io.Discard,
+		client: client, in: bufio.NewReader(strings.NewReader(answers)), out: tl.out, status: io.Discard,
 		start: func(exe, line, dir string) (game, error) {
 			tl.started = append(tl.started, started{exe, line, dir})
 			g := &fakeGame{}
