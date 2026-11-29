@@ -100,7 +100,9 @@ func TestLauncherStaysForTheNextGame(t *testing.T) {
 // launcher stays through it, for the player to try again with the room's button.
 func TestStayingLauncherTellsTheServerWhatFailed(t *testing.T) {
 	l := newFakeServer(t)
-	l.play = launcherapi.Play{Player: "Ann", Room: "ABCD"} // a server that sends no game files, to a PC with none
+	// a server whose game files have a program that isn't the game's, which the player has the launcher download
+	l.play = launcherapi.Play{Player: "Ann", Room: "ABCD", Downloads: true}
+	l.files = map[string]string{"binkw32.dll": "bink", "zone/all/patch_zm.ff": "the patch", "ext.dll": "someone's library"}
 	failures := func() (n int, last launcherapi.Report) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -126,7 +128,7 @@ func TestStayingLauncherTellsTheServerWhatFailed(t *testing.T) {
 		}
 		return n
 	}
-	tl, starts, quit := stayingLauncher(t, l, l.link(), false)
+	tl, starts, quit := stayingLauncher(t, l, l.download(), false)
 	eventually(t, "the server was told what failed", func() bool { n, _ := failures(); return n == 1 })
 	if _, last := failures(); !strings.Contains(last.Failed, "Black Ops II") || strings.Contains(last.Failed, "\n\n") {
 		t.Errorf("what failed, as the server was told: %q", last.Failed)

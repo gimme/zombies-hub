@@ -43,7 +43,7 @@ import { store } from './storage';
 import { bytesText, CLIENTS, mapsOf, ownPC, titleName, versusesOf, versusOf } from './titles';
 import {
   launcherDownloads, launcherHere, launcherMacLine, launcherMissed, launcherOn, launcherOpens, launcherSays,
-  launcherSeen, launcherSetup, launcherStep, onWindows, openLauncher, t6Console, t7Console,
+  launcherSeen, launcherSetup, launcherStep, onMac, onWindows, openLauncher, t6Console, t7Console,
 } from './windows';
 
 // A gamepad, on a player whose page reads one: its two grips, its d-pad and two of its buttons.
@@ -206,12 +206,14 @@ export function showRoomButton(v: View, room: Room): void {
     // is, as Play local's does (windows.ts: launcherSays). After that the button is Ready. Not for a player who joins
     // by hand, with that checkbox checked.
     //
-    // A copy of the game without the pack of the room's map lacks the map (server/launcher.go: pcLacks). The player
-    // is then not ready until the host picks another map. Where the server sends the game's files, the button is
-    // Download, with the size of the download (missingBytes): it opens the launcher, which downloads the map into the
-    // game files that it downloaded, or asks whether to download the server's game files and use them in place of
-    // the player's own copy. The launcher's question says the rest. Where the server sends none, the line under the
-    // button says why the map is missing.
+    // A copy of the game without the pack of the room's map lacks the map, and a PC with no copy of the game lacks
+    // every map (server/launcher.go: pcLacks). The player is then not ready until the host picks another map, or
+    // they have it. Where the server sends the game's files, the button is Download, with the size of the download
+    // (missingBytes): it opens the launcher with a link that says so (get), and the launcher downloads, asking
+    // nothing. It downloads nothing for any other click, nor when the room goes over to another game or map. It gets
+    // the map into the game files that it downloaded, and for a PC with no copy of the game, or with the player's own
+    // copy, it downloads the server's game files and plays from them. Where the server sends none, the line under the
+    // button says why the map is missing, or where the game is to come from.
     if (pc && launcherOn() && !v.you.ready && !handOn()) {
       const mine = room.members.find((x) => x.id === me.id);
       const says = launcherSays(v, false);
@@ -221,13 +223,17 @@ export function showRoomButton(v: View, room: Room): void {
       else if (mine && mine.missing) {
         const sends = launcherDownloads(v, room.of);
         if (sends && v.you.launcherDoing) {
-          // The launcher is at it: it checks the files, or asks whether to download them, which a click would have
-          // it ask again. A step that the button doesn't say yet (launcherStep) has it off all the same.
+          // The launcher is at it: it checks the files, and a click would only have it check them again. A step that
+          // the button doesn't say yet (launcherStep) has it off all the same.
           const doing = launcherStep(v.you.launcherDoing);
           m = { label: (doing || 'Connecting') + '...', disabled: true };
         } else if (sends) {
           const bytes = missingBytes(v, room);
-          m = { label: 'Download' + (bytes ? ' · ' + bytesText(bytes) : ''), does: 'launch', primary: true };
+          m = { label: 'Download' + (bytes ? ' · ' + bytesText(bytes) : ''), does: 'download', primary: true };
+        } else if (v.you.launcherNone) {
+          // The launcher looks again at the press, and at once when the player chooses the folder in its menu.
+          lacks = noGame(game);
+          m = { label: 'Check again', does: 'launch', primary: true };
         } else {
           lacks = `Your ${game} doesn't have this map: it comes with a map pack.`;
           m = { label: 'Missing map', disabled: true };
@@ -250,19 +256,28 @@ export function showRoomButton(v: View, room: Room): void {
 }
 
 /**
- * The size of what the room's Download gets, for a player whose game folder lacks the room's map, as the launcher's
- * question says it (launcher/files.go: askMissing). The launcher downloads nothing into the player's own copy of the
- * game, so for one it is the server's game files: what every map needs, with the room's map. Into game files that
- * it downloaded, it is the map alone. It is 0 while the server has not listed its game files.
+ * What the line under the button says of a PC with no copy of the game, where the server sends none of its files: as
+ * the launcher says it (launcher/files.go: noGame).
+ */
+export function noGame(game: string): string {
+  return onMac ? `Your Mac doesn't have ${game}. Copy its folder from a Windows PC, and choose it in the launcher's menu.`
+    : `Your PC doesn't have ${game}. Install it with Steam, or choose its folder in the launcher's menu.`;
+}
+
+/**
+ * The size of what the room's Download gets, for a player whose PC lacks the room's map (launcher/files.go:
+ * gameFiles). For a PC with no copy of the game, it is the server's game files: what every map needs, with the room's
+ * map. So it is for the player's own copy, into which the launcher downloads nothing. Into game files that it
+ * downloaded, it is the map alone. It is 0 while the server has not listed its game files.
  *
- * On a Mac that plays no videos, the launcher takes none of Black Ops III's (launcher/files.go: listOf), and its
- * question says a little less.
+ * On a Mac that plays no videos, the launcher takes none of Black Ops III's (launcher/files.go: listOf), and downloads
+ * a little less.
  */
 function missingBytes(v: View, room: Room): number {
   const title = v.titles.find((t) => t.id === room.of);
   const map = v.maps.find((m) => m.name === room.map);
   const alone = (map && map.bytes) || 0;
-  if (!v.you.launcherOwn) return alone;
+  if (!v.you.launcherOwn && !v.you.launcherNone) return alone;
   return title && title.bytes ? title.bytes + alone : 0;
 }
 

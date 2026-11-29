@@ -21,6 +21,8 @@ async function launcherOf(server: { url: string }, page: Page, version = '4') {
      */
     has: async (zones: string, own = false) => (await fetch(server.url + '/launcher/play?of=t7&ready=1' +
       (own ? '&own=1' : '') + '&has=' + encodeURIComponent(zones), { headers })).status,
+    /** Asks what to play, at Black Ops III, as a launcher that found no copy of the game on the PC. */
+    none: async () => (await fetch(server.url + '/launcher/play?of=t7&ready=1&none=1', { headers })).status,
     /** Reports how the launcher is doing: its download, or nothing. */
     says: (report: object) => post('/launcher/files', report),
     /** Says that the launcher ends, as its player quit it. */
@@ -63,13 +65,22 @@ test('a Black Ops III room opens the launcher, says where to get it, and how to 
   const old = await launcherOf(server, ann, '3');
   expect(await old.asks()).toBe(426);
   await expect(ann.locator('#pcget')).toHaveText('Your Zombies Launcher is too old for this server. Install the new one.');
-  // one that starts it: a copy of the game without the room's map, which the server sends. The button says the size
-  // of the download, and nothing more is said under it: the launcher's question says the rest.
+  // one that starts it: a PC with no copy of the game, which the server sends. The launcher downloads nothing until
+  // the player presses Download, which says the size: what every map needs (3 MB of global-setup.ts), with the map.
   const launcher = await launcherOf(server, ann);
-  expect(await launcher.has('zone/zm_factory.ff')).toBe(200);
+  expect(await launcher.none()).toBe(200);
   await expect(ann.locator('#pcinstall')).toBeHidden();
   await expect(ann.locator('#members li.mine .badge')).toHaveText('Missing map');
+  await expect(ann.locator('#ready')).toHaveText('Download · 5 MB');
+  await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'download');
+  await expect(ann.locator('#roomnote')).toBeHidden();
+  await expect(ann.locator('#launchgame')).toHaveAttribute('aria-disabled', 'true');
+  // a copy of the game without the room's map: the button says the size of the map's download, and nothing more is
+  // said under it
+  expect(await launcher.has('zone/zm_factory.ff')).toBe(200);
+  await expect(ann.locator('#members li.mine .badge')).toHaveText('Missing map');
   await expect(ann.locator('#ready')).toHaveText('Download · 2 MB'); // the map alone, into the game files it downloaded
+  await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'download');
   await expect(ann.locator('#roomnote')).toBeHidden();
   await expect(ann.locator('#launchgame')).toHaveAttribute('aria-disabled', 'true');
   // the player's own copy, which the launcher downloads nothing into: the download is what every map needs (3 MB of
@@ -77,14 +88,11 @@ test('a Black Ops III room opens the launcher, says where to get it, and how to 
   expect(await launcher.has('zone/zm_factory.ff', true)).toBe(200);
   await expect(ann.locator('#ready')).toHaveText('Download · 5 MB');
   await expect(ann.locator('#roomnote')).toBeHidden();
-  // A press of it has the launcher check the files and ask whether to download them, in a window of its own. The
-  // button is off meanwhile, and says what the launcher waits for: a click would only have it ask again.
+  // A press of it has the launcher check the files and download them, asking nothing. The button is off meanwhile: a
+  // click would only have it check them again.
   expect(await launcher.says({ doing: 'Checking files' })).toBe(200);
   await expect(ann.locator('#ready')).toHaveAttribute('aria-disabled', 'true');
-  expect(await launcher.says({ doing: 'Waiting for your answer' })).toBe(200);
-  await expect(ann.locator('#ready')).toHaveText('Waiting for your answer...');
-  await expect(ann.locator('#ready')).toHaveAttribute('aria-disabled', 'true');
-  expect(await launcher.says({})).toBe(200); // the player said no
+  expect(await launcher.says({})).toBe(200);
   await expect(ann.locator('#ready')).toHaveText('Download · 5 MB');
   await expect(ann.locator('#ready')).not.toHaveAttribute('aria-disabled', 'true');
   expect(await launcher.has('zone/zm_factory.ff,zone/zm_tomb.ff')).toBe(200);
@@ -131,9 +139,17 @@ test("Play local has Black Ops III's maps: none is picked, and a click downloads
   await expect(ann.locator('#pcget')).toHaveText('Nothing happened? Install Zombies Launcher.');
   await expect(ann.locator('#playalone')).toHaveText('Connect');
 
+  // Her launcher found no copy of the game on this PC: the button downloads it, with its size, what every map needs,
+  // and the maps wait for it.
+  const launcher = await launcherOf(server, ann);
+  expect(await launcher.none()).toBe(200);
+  await expect(ann.locator('#playalone')).toHaveText('Download · 3 MB');
+  await expect(ann.locator('#playalone')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(maps).toBeHidden();
+  await expect(ann.locator('#solonote')).toBeHidden();
+
   // Her launcher, at this game, with The Giant in the folder of the game files that it downloaded. The button now
   // launches the game. The Giant says nothing more, and Origins, which the folder lacks, is a button with its size.
-  const launcher = await launcherOf(server, ann);
   expect(await launcher.has('zone/zm_factory.ff')).toBe(200);
   await expect(ann.locator('#playalone')).toHaveText('Launch game');
   await expect(tile('The Giant').locator('.size')).toHaveCount(0);

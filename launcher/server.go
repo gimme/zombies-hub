@@ -61,6 +61,9 @@ type server struct {
 	copied bool
 	has    string
 	own    bool
+	// none is set when the PC has no copy of the title, as the launcher found (setNone). Each call that asks what to
+	// play then says so.
+	none bool
 	// of is the id of the title that the launcher is at, which ready and has are of (at). Each call that asks what to
 	// play sends it, when it is another than Black Ops II: a server from before the launcher started any other title
 	// takes no such word.
@@ -160,7 +163,7 @@ func (s *server) ask(ctx context.Context, seen string) (*launcherapi.Play, error
 		q.Set("game", "1")
 	}
 	s.mu.Lock()
-	copied, has, own, of := s.copied, s.has, s.own, s.of
+	copied, has, own, none, of := s.copied, s.has, s.own, s.none, s.of
 	s.mu.Unlock()
 	if of != "" && of != launcherapi.T6 {
 		q.Set("of", of)
@@ -170,6 +173,9 @@ func (s *server) ask(ctx context.Context, seen string) (*launcherapi.Play, error
 		if own {
 			q.Set("own", "1")
 		}
+	}
+	if none {
+		q.Set("none", "1")
 	}
 	if seen != "" {
 		q.Set("seen", seen)
@@ -366,7 +372,7 @@ func (s *server) at(t *title) {
 	s.mu.Lock()
 	changed := s.of != t.id && !(s.of == "" && t == titleT6)
 	if changed {
-		s.copied, s.has, s.own = false, "", false
+		s.copied, s.has, s.own, s.none = false, "", false, false
 	}
 	s.of = t.id
 	s.mu.Unlock()
@@ -387,8 +393,21 @@ func (s *server) at(t *title) {
 func (s *server) setHas(zones []string, own bool) {
 	has := strings.Join(zones, ",")
 	s.mu.Lock()
-	same := s.copied && s.has == has && s.own == own
-	s.copied, s.has, s.own = true, has, own
+	same := s.copied && s.has == has && s.own == own && !s.none
+	s.copied, s.has, s.own, s.none = true, has, own, false
+	renew := s.renew
+	s.mu.Unlock()
+	if !same && renew != nil {
+		renew()
+	}
+}
+
+// setNone records that the PC has no copy of the title that the launcher is at (gameFiles: noGame), and tells the
+// server at once, as setHas does. The page then offers the game's download, where the server sends its game files.
+func (s *server) setNone() {
+	s.mu.Lock()
+	same := s.none
+	s.copied, s.has, s.own, s.none = false, "", false, true
 	renew := s.renew
 	s.mu.Unlock()
 	if !same && renew != nil {

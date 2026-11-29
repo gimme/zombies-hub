@@ -15,9 +15,15 @@ test('Play local names the game to get the PC ready for, and the map to download
   expect(launcherLink({ host: 'h', tls: true, key, solo: false, of: 't6' })).toBe('zombies-launcher://h/play?key=' + key);
   expect(launcherLink({ host: 'h', tls: true, key, solo: false, of: 't7' }))
     .toBe('zombies-launcher://h/play?key=' + key + '&of=t7');
-  // a map that the PC lacks
-  expect(launcherLink({ host: 'h:3075', tls: false, key, solo: false, of: 't7', map: 'zm_tomb' }))
-    .toBe('zombies-launcher://h:3075/play?key=' + key + '&of=t7&map=zm_tomb&tls=0');
+  // a map that the PC lacks, with its Download, and the game's
+  expect(launcherLink({ host: 'h:3075', tls: false, key, solo: false, of: 't7', map: 'zm_tomb', get: true }))
+    .toBe('zombies-launcher://h:3075/play?key=' + key + '&of=t7&map=zm_tomb&get=1&tls=0');
+  expect(launcherLink({ host: 'h', tls: true, key, solo: false, of: 't7', get: true }))
+    .toBe('zombies-launcher://h/play?key=' + key + '&of=t7&get=1');
+});
+
+test("a room's Download names no game either: the launcher goes by the room", () => {
+  expect(launcherLink({ host: 'h', tls: true, key, solo: false, get: true })).toBe('zombies-launcher://h/play?key=' + key + '&get=1');
 });
 
 test('Launch game asks to play alone, under the name, with the key only where the page has one', () => {

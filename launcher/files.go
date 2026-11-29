@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -96,12 +95,6 @@ func plainFolder(t *title, dir string) string {
 // read (plain).
 const notPlain = "The path has a character other than A to Z (such as é or я), which the game can't read."
 
-// folder returns a folder that a player typed or pasted, without the quotes that Explorer's "Copy as path" puts
-// around it.
-func folder(answer string) string {
-	return strings.TrimSpace(strings.Trim(strings.TrimSpace(answer), `"`))
-}
-
 // downloads returns the folder where the launcher keeps the game files it downloads of the run's title: the folder
 // named after the title in its own folder (t6, t7), or the folder that the player named.
 func (la *launcher) downloads() string { return la.cfg.downloads(la.title(), la.home) }
@@ -172,33 +165,44 @@ func (la *launcher) listOf(ctx context.Context, srv *server, t *title) (*launche
 // player's own copy, as it is, when they have one. Otherwise, when the server sends the title's game files, it is the
 // launcher's folder. The launcher downloads that folder from the server and keeps it the same as the server's (sync):
 // all of a title that the server sends in one, and of one that it sends in packs, what every map needs, with the maps
-// that the folder has and the one that the player needs now (n). When it finds no copy, it asks the player before
-// the first download. In a terminal the player can type a folder: their own copy's, or another folder for the
-// download. A run with no window asks in a dialog, where the player chooses their copy's folder in Windows' folder
-// picker, or has the launcher download the game files (askFiles).
+// that the folder has and the one that the player needs now (n).
 //
-// A map that the launcher's folder lacks is downloaded only in a run that the player started with a press (clicked),
-// or with the first download, which the player agrees to. A run that starts by itself, as when the player's room goes
-// over to this title, downloads none: the room shows that the player lacks its map, and its button says Download,
-// with the size (server/launcher.go: pcLacks). A press of it starts a run that gets the map (play). The room's host
-// may pick map after map, and none of them costs a player a download that they didn't ask for.
-func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *launcherapi.Play, n need, clicked bool) (dir string, err error) {
+// It downloads only in a run that a Download button of the page started (get), which says the size: the room's, or
+// Play local's, of the game or of one of its maps. It downloads them into its own folder, and asks nothing. Any other
+// run downloads nothing but what keeps the folder the same as the server's, and asks nothing either: the launcher
+// reports what the PC lacks, and the page offers its download, as the server sends it (server/launcher.go: pcLacks).
+// That is the game, where the PC has no copy of it (noGame), or the map. So a room that goes over to another game or
+// map costs no player a download that they didn't ask for, and opens no window on their PC. The tray's menu points
+// the launcher at a copy of the game that it doesn't find (menu.go: chooseFolder). A Download of a map that the
+// player's own copy lacks has the launcher download the server's game files, and play from them from then on (the
+// config's folder of their own copy is "none"): the menu chooses the copy again.
+func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *launcherapi.Play, n need, get bool) (dir string, err error) {
 	t := la.title()
 	says := info(play, t)
 	la.finding()
 	defer func() { la.found(dir) }()
 	la.loadConfig() // the player may have chosen a folder in the tray's menu since the run began
-	agreed := false // the player just agreed to the download, as their own copy lacks the map (askMissing)
 	if own := la.ownCopy(); own != "" {
 		la.say("%s: your own copy, in %s", t.name, own)
 		if says.Downloads {
 			la.lacks(ctx, srv, own, says.Zones)
 		}
-		if dir, err := la.askMissing(ctx, srv, l, says, own, n, clicked); err != nil || dir != "" {
-			return dir, err
+		if !get || !says.Downloads || n.zone == "" && n.pack == "" || n.zone != "" && hasZone(own, n.zone) {
+			return own, nil
+		}
+		list, err := la.listOf(ctx, srv, t)
+		if err != nil {
+			return "", err
+		}
+		if n = n.resolve(list, says.Zones); hasZone(own, n.zone) {
+			return own, nil
+		}
+		la.say("%s: your copy lacks the map, so the game files come from %s from now on.", t.name, l.host)
+		if err := la.change(func(c *config) { *c.own(t) = "none" }); err != nil {
+			return "", err
 		}
 		// until the download is done, the PC lacks what the game needs
-		agreed, la.prepared = true, false
+		la.prepared = false
 		srv.setReady(false)
 	}
 	dir = la.downloads()
@@ -208,60 +212,24 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 			la.say("%s: the game files this PC downloaded, in %s", t.name, dir)
 			return dir, nil
 		}
-		la.say("The launcher found no %s on this PC, and %s sends no game files.", t.name, l.host)
-		if !la.boxes {
-			if own := folder(la.ask(fmt.Sprintf("If this PC has it, type its folder (the one with %s in it) and press Enter: ", t.exe))); t.has(own) {
-				return own, la.change(func(c *config) { *c.own(t) = own })
-			}
-		} else {
-			answered := la.asks(ctx, srv)
-			own, _, err := la.askFiles(l.host, 0, false, dir)
-			answered()
-			if err != nil || own != "" {
-				return own, err
-			}
-		}
-		return "", fmt.Errorf("Couldn't find %s on this PC. Install it from Steam, then try again.", t.name)
+		return "", la.noGame(false)
+	}
+	if first && !get {
+		return "", la.noGame(true)
 	}
 	list, err := la.listOf(ctx, srv, t)
 	if err != nil {
 		return "", err
 	}
-	if n = n.resolve(list, says.Zones); !clicked && !first && !hasZone(dir, n.zone) {
-		la.say("%s: the game files this PC downloaded lack the room's map. The room's button downloads it.", t.name)
+	if n = n.resolve(list, says.Zones); !get && !hasZone(dir, n.zone) {
+		la.say("%s: the game files this PC downloaded lack the map. The page's Download button gets it.", t.name)
 		n = need{}
 	}
-	_, bytes := packsFor(list, says.Zones, dir, n)
-	if first && !agreed {
-		la.say("The launcher found no %s on this PC: its game files come from %s, %s, into", t.name, l.host, megabytes(bytes))
+	packs, bytes := packsFor(list, says.Zones, dir, n)
+	if first {
+		la.say("%s: its game files come from %s, %s, into", t.name, l.host, megabytes(bytes))
 		la.say("  %s", dir)
-		if la.boxes {
-			answered := la.asks(ctx, srv)
-			own, to, err := la.askFiles(l.host, bytes, true, dir)
-			answered()
-			switch {
-			case err != nil || own != "":
-				return own, err
-			case to == "":
-				return "", errors.New("Nothing was downloaded.")
-			}
-			dir = to
-		} else {
-			switch answer := folder(la.ask("Press Enter to download them; or type another folder for them, or your own copy's, first: ")); {
-			case answer == "":
-			case t.has(answer) && !isFile(filepath.Join(answer, launcherapi.StateFile)):
-				return answer, la.change(func(c *config) { *c.own(t) = answer })
-			case !filepath.IsAbs(answer):
-				return "", errors.New("That isn't a full folder path (like D:\\Games\\Zombies). Nothing was downloaded.")
-			default:
-				dir = answer
-				if err := la.change(func(c *config) { *c.files(t) = answer }); err != nil {
-					return "", err
-				}
-			}
-		}
 	}
-	packs, _ := packsFor(list, says.Zones, dir, n)
 	got, err := la.sync(ctx, srv, dir, list, packs, says.Zones)
 	if err != nil {
 		return "", err
@@ -276,6 +244,27 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 		la.say("  %s", filepath.Join(dir, "redist", "vcredist_x86.exe"))
 	}
 	return dir, nil
+}
+
+// noGame is what gameFiles returns for a PC that has no copy of the run's title: none of the player's own that the
+// launcher found, and no game files that it downloaded, or none that it may download now. It says what gets the
+// game. A run that waits for the room's game tells the server so (server.setNone), and the page offers the game's
+// download where the server sends it, or says the rest: noGame is no failure there (play).
+type noGame struct{ text string }
+
+func (e noGame) Error() string { return e.text }
+
+func (la *launcher) noGame(sends bool) error {
+	t := la.title()
+	if sends {
+		return noGame{fmt.Sprintf("Couldn't find %s on this PC. The page's Download button gets its game files.", t.name)}
+	}
+	if la.mac != "" {
+		return noGame{fmt.Sprintf("Couldn't find %s on this Mac. Copy its folder from a Windows PC, and choose it in the "+
+			"launcher's menu.", t.name)}
+	}
+	return noGame{fmt.Sprintf("Couldn't find %s on this PC. Install it with Steam, or choose its folder in the launcher's "+
+		"menu.", t.name)}
 }
 
 // hasZone reports whether the game folder dir has a zone: a game file by which the server tells that a copy of the
@@ -296,123 +285,8 @@ func zonesIn(dir string, zones []string) []string {
 	return has
 }
 
-// askMissing asks the player what to do when their own copy of the game lacks the map that they need now (n): a copy
-// without the map's pack. A room says that the map is missing, and its button, where the server sends game files,
-// says Download and starts a run. askMissing asks only in such a run, one that the player started with a button of
-// the page (clicked), and that has no window. A run that starts by itself, for the room's next game, asks nothing.
-//
-// The player has the launcher download the server's game files, which have the map, and use them from then on (the
-// config's folder of their own copy is "none"; the tray's menu chooses their own copy again). askMissing then returns
-// "". Or they choose another copy's folder, which it returns. It returns own when the copy has the map, when it does
-// not ask, and when the player cancelled.
-func (la *launcher) askMissing(ctx context.Context, srv *server, l link, says launcherapi.Title, own string, n need, clicked bool) (string, error) {
-	t := la.title()
-	if !clicked || !la.boxes || !says.Downloads || n.zone != "" && hasZone(own, n.zone) || n.zone == "" && n.pack == "" {
-		return own, nil
-	}
-	list, err := la.listOf(ctx, srv, t)
-	if err != nil {
-		return "", err
-	}
-	if n = n.resolve(list, says.Zones); hasZone(own, n.zone) {
-		return own, nil
-	}
-	dir := la.downloads()
-	_, bytes := packsFor(list, says.Zones, dir, n)
-	size := megabytes(bytes)
-	question := fmt.Sprintf("Your %s doesn't have this map.\n\n%s", t.name, own)
-	defer la.asks(ctx, srv)()
-	answer := -1
-	switch {
-	case la.choose != nil:
-		answer = la.choose(question, []string{
-			fmt.Sprintf("Download\n%s, to %s\nYour own copy isn't touched.", size, dir),
-			"Choose another folder…\nA copy that has the map.",
-		})
-	case la.confirm(fmt.Sprintf("%s\n\nDownload the game files (%s) to this folder?\n\n%s", question, size, dir)):
-		answer = 0
-	}
-	switch answer {
-	case 0:
-		la.say("%s: the game files come from %s from now on, %s, into", t.name, l.host, size)
-		la.say("  %s", dir)
-		return "", la.change(func(c *config) { *c.own(t) = "none" })
-	case 1:
-		other, err := la.pickOwn(t)
-		if err != nil {
-			return "", err
-		}
-		if other != "" {
-			la.say("%s: your own copy, in %s", t.name, other)
-			return other, la.change(func(c *config) { *c.own(t) = other })
-		}
-	}
-	return own, nil
-}
-
-// The step that the launcher is at while it waits for the player's answer to one of its questions (doing), and the
-// one that it is at before and after: it sees to the game files. The page's button then says that the launcher waits
-// for the player, where a click of it would only have the launcher ask again.
-const (
-	answering = "Waiting for your answer"
-	checking  = "Checking files"
-)
-
-// asks reports that the launcher waits for the player's answer, until answered reports that it checks the files again.
-func (la *launcher) asks(ctx context.Context, srv *server) (answered func()) {
-	la.doing(ctx, srv, answering)
-	return func() { la.doing(ctx, srv, checking) }
-}
-
-// askFiles asks the player what to do, in a run with no window, when the launcher found no copy of the run's title on
-// the PC. sends says whether the server sends the title's game files, and bytes is then the size of the download.
-// The player chooses the folder of their own copy in Windows' folder picker, which askFiles returns as own. Or, when
-// the server sends game files, they have the launcher download them, into dir or into a folder that they choose,
-// which askFiles returns as to. It keeps either folder in the config. It returns neither when the player cancelled.
-//
-// The question is a task dialog, whose buttons say what they do (choose). A build without one asks two yes-or-no
-// questions instead (confirm), and then downloads only into dir.
-func (la *launcher) askFiles(host string, bytes int64, sends bool, dir string) (own, to string, err error) {
-	t := la.title()
-	// The dialog says what its buttons don't: that the launcher found no copy. Each button says the rest.
-	question := fmt.Sprintf("Couldn't find %s on this PC.", t.name)
-	answers := []string{fmt.Sprintf("Choose folder…\nThe one with %s in it.", t.exe)}
-	yes := "Choose its folder?"
-	if sends {
-		answers = append(answers, fmt.Sprintf("Download\n%s, to %s", megabytes(bytes), dir), "Download to another folder…")
-		yes = "Yes: choose its folder.\nNo: download the game files."
-	}
-	answer := -1
-	switch {
-	case la.choose != nil:
-		answer = la.choose(question, answers)
-	case la.confirm(question + "\n\n" + yes):
-		answer = 0
-	case sends && la.confirm(fmt.Sprintf("Download the game files (%s) to this folder?\n\n%s", megabytes(bytes), dir)):
-		answer = 1
-	}
-	switch answer {
-	case 0:
-		if own, err = la.pickOwn(t); own == "" {
-			return "", "", err
-		}
-	case 1:
-		return "", dir, nil
-	case 2:
-		if own, to, err = la.pickDownloads(t, bytes); err != nil {
-			return "", "", err
-		}
-		if to != "" {
-			la.say("The game files go into %s", to)
-			return "", to, la.change(func(c *config) { *c.files(t) = to })
-		}
-	}
-	if own == "" {
-		return "", "", nil
-	}
-	la.say("%s: your own copy, in %s", t.name, own)
-	return own, "", la.change(func(c *config) { *c.own(t) = own })
-}
+// checking is the step that the launcher is at while it sees to the game files (doing).
+const checking = "Checking files"
 
 // pickOwn asks the player for the folder of their own copy of the title t, in Windows' folder picker. It takes the
 // game's folder in the folder they chose (gameIn). When there is none, or the game can't start from it, it says so
@@ -442,46 +316,6 @@ func (la *launcher) pickOwn(t *title) (string, error) {
 			return "", nil
 		}
 	}
-}
-
-// pickDownloads asks the player for a folder to download the game files of the title t into, of bytes, in Windows'
-// folder picker. A folder with their own copy of the game in it needs no download: pickDownloads returns that copy as
-// own. Otherwise it returns the folder for the files as to (into). It returns neither when the player cancelled.
-func (la *launcher) pickDownloads(t *title, bytes int64) (own, to string, err error) {
-	for {
-		dir, err := la.pick(fmt.Sprintf("Choose where to download %s (%s)", t.name, megabytes(bytes)))
-		if err != nil {
-			return "", "", fmt.Errorf("Windows' folder picker couldn't be opened: %v", err)
-		}
-		if dir == "" {
-			return "", "", nil
-		}
-		problem := ""
-		switch own := gameIn(t, dir); {
-		case own != "" && plain(own):
-			return own, "", nil
-		case !filepath.IsAbs(dir):
-			problem = "That isn't a full folder path (like D:\\Games\\Zombies)."
-		case !plain(dir):
-			problem = fmt.Sprintf("The game can't run from that folder.\n\n%s\n\n%s", dir, notPlain)
-		default:
-			return "", into(t, dir), nil
-		}
-		if !la.chooseAgain(problem) {
-			return "", "", nil
-		}
-	}
-}
-
-// into returns the folder for the game files of the title t when the player chose dir for them: dir itself when it is
-// empty, or when the launcher downloaded into it before. Otherwise it is a new folder in dir. The game's files, 9 GB
-// of them and more, then don't mix with what dir has, as a disk's root has.
-func into(t *title, dir string) string {
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) == 0 || isFile(filepath.Join(dir, syncFile)) {
-		return dir
-	}
-	return filepath.Join(dir, t.folder)
 }
 
 // chooseAgain tells the player what is wrong with the folder they chose, and returns whether they choose another.

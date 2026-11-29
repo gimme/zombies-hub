@@ -514,16 +514,18 @@ test("a room's host picks its mode, Grief or Turned: the grid has the maps of it
 
 /**
  * Makes a Black Ops II room on Origins as Ann, the map of a map pack. Returns what her launcher says to the server as
- * it runs with her PC ready: which of the maps' zones her game folder has (internal/launcherapi: has).
+ * it runs with her PC ready: which of the maps' zones her game folder has (internal/launcherapi: has), or with null,
+ * that her PC has no copy of the game (none).
  */
-async function onOrigins(server: { url: string }, ann: Page): Promise<(has: string) => Promise<number>> {
+async function onOrigins(server: { url: string }, ann: Page): Promise<(has: string | null) => Promise<number>> {
   await ann.locator('#make').click();
   await ann.locator('#titlepick').getByRole('radio', { name: 'Black Ops II', exact: true }).click();
   await ann.locator('#mapgrid').getByRole('radio', { name: 'Origins', exact: true }).click();
   await expect(ann.locator('#maptitle')).toHaveText('Origins');
   await expect(ann.locator('#playbat')).toHaveText(/ [0-9a-f]{16}$/);
   const key = ((await ann.locator('#playbat').textContent()) || '').split(' ').pop();
-  return async (has) => (await fetch(server.url + '/launcher/play?ready=1&has=' + encodeURIComponent(has), {
+  return async (has) => (await fetch(server.url + '/launcher/play?ready=1&' +
+    (has === null ? 'none=1' : 'has=' + encodeURIComponent(has)), {
     headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '1' },
   })).status;
 }
@@ -538,6 +540,14 @@ test("a player whose copy of Black Ops II lacks the room's map is not ready unti
     await expect(ann.locator('#ready')).toHaveText('Missing map');
     await expect(ann.locator('#ready')).toHaveAttribute('aria-disabled', 'true');
     await expect(ann.locator('#roomnote')).toHaveText("Your Black Ops II doesn't have this map: it comes with a map pack.");
+    // a PC with no copy of the game, where the server sends none: the line under the button says where to get it, and
+    // the button has the launcher look again
+    expect(await says(null)).toBe(200);
+    await expect(ann.locator('#members li.mine .badge')).toHaveText('Missing map');
+    await expect(ann.locator('#ready')).toHaveText('Check again');
+    await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'launch');
+    await expect(ann.locator('#roomnote')).toHaveText(
+      "Your PC doesn't have Black Ops II. Install it with Steam, or choose its folder in the launcher's menu.");
     // the host picks a map that the copy has
     await ann.locator('#mapgrid').getByRole('radio', { name: 'Town', exact: true }).click();
     await expect(ann.locator('#maptitle')).toHaveText('Town');
@@ -555,9 +565,14 @@ test.describe('a server that sends game files', () => {
     const says = await onOrigins(server, ann);
     expect(await says('zone/all/zm_transit.ff')).toBe(200);
     await expect(ann.locator('#members li.mine .badge')).toHaveText('Missing map');
-    // the button opens the launcher, which asks before it downloads, and nothing more is said under it
+    // the button opens the launcher, which downloads them, and nothing more is said under it
     await expect(ann.locator('#ready')).toHaveText('Download');
-    await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'launch');
+    await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'download');
+    await expect(ann.locator('#roomnote')).toBeHidden();
+    // so for a PC with no copy of the game
+    expect(await says(null)).toBe(200);
+    await expect(ann.locator('#ready')).toHaveText('Download');
+    await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'download');
     await expect(ann.locator('#roomnote')).toBeHidden();
     // her launcher has the server's game files, which have the map
     expect(await says('zone/all/zm_tomb.ff,zone/all/zm_transit.ff')).toBe(200);

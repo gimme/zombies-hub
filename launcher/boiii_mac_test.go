@@ -149,8 +149,8 @@ func TestBoiiiOnAMac(t *testing.T) {
 	l.play = t7Play(l, "zone/zm_factory.ff", &launcherapi.Game{ID: "first", Port: l.port(), Password: "pw", Name: "Ann", Up: true})
 	l.play.Titles[launcherapi.T7] = launcherapi.Title{Zones: t7Zones, Downloads: true}
 	// a launcher on Windows downloads the game with its videos, as one on a Mac did before it left them out
-	pc := newT7Launcher(t, "\n")
-	if code := pc.runUntilSaid(t, l, l.link(), "zone/zm_factory.ff"); code != 0 {
+	pc := newT7Launcher(t, "")
+	if code := pc.runUntilSaid(t, l, l.download(), "zone/zm_factory.ff"); code != 0 {
 		t.Fatalf("the download with the videos: %d\n%s", code, pc.out)
 	}
 	dir := filepath.Join(pc.home, "t7")

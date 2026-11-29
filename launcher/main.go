@@ -39,16 +39,16 @@
 //     turns away a player's game of another revision. Plutonium is in %LOCALAPPDATA%\Plutonium, where Plutonium's
 //     own launcher keeps it too (plutonium.Copy). When the revisions differ, the launcher updates the PC's copy from
 //     Plutonium's own updater, as the server does before each game. When they match, it does not contact Plutonium.
-//   - finds Black Ops II's game files. It uses the player's own copy (the folder the player chose, or else the one
-//     Steam installed), which it only reads. When it finds none, it asks the player (files.go: askFiles). They show
-//     it their copy's folder in Windows' folder picker. Or, when the server sends game files, it downloads the
-//     server's into a folder of its own, or one they choose, and keeps that folder the same as the server's
-//     (sync.go). The menu of its icon in the tray says which folder the game starts from, chooses another, and
+//   - finds Black Ops II's game files. It uses the player's own copy (the folder the player chose in the menu of its
+//     icon in the tray, or else the one Steam installed), which it only reads. Or, when the server sends game files,
+//     it downloads the server's into a folder of its own, and keeps that folder the same as the server's (sync.go).
+//     It downloads only when the player presses a Download button of the page, which says the size, and it asks
+//     nothing (files.go: gameFiles). The tray's menu says which folder the game starts from, chooses another, and
 //     deletes the game files it downloaded (menu.go).
 //   - tells the server which of its maps the game folder has, and whether the folder is the player's own copy
-//     (tellHas). A copy of the game without a map's pack lacks the map, and the room then shows the player as missing
-//     it. When the player presses the room's button then, and the server sends game files, the launcher asks whether
-//     to download the server's and play from them (files.go: askMissing).
+//     (tellHas), or that the PC has no copy of the game (server.setNone). A copy of the game without a map's pack
+//     lacks the map, and the room then shows the player as missing it. Where the server sends game files, the room's
+//     button then says Download, which downloads the server's, and the launcher plays from them.
 //   - waits for the room's game when there is none yet, and starts Plutonium's bootstrapper to join it, in LAN mode,
 //     under the player's name in the game, with the game's password (launch.go). For a player in no room, it has the
 //     PC ready by then for the title that the link names, with the map that it names, and starts nothing: the
@@ -115,6 +115,10 @@ type launcher struct {
 	// launcher, which finds this launcher running, signals it, and ends (main). solos gets a value each time the
 	// player asks to play alone, with Launch game, in the same way.
 	pressed, solos <-chan struct{}
+	// chosen gets a value when the player chooses a game's folder in the tray's menu (chooseFolder). A run that waits
+	// then ends, and the next one looks at the game files again, and tells the server what the PC has now. It holds
+	// one value, and the menu drops one more.
+	chosen chan struct{}
 	// launchNow is set by a run that ended because the player asked to launch a game now: with their room's Launch
 	// game, while the launcher waited for the room's game (play), or with Play local for the launcher's other title,
 	// while a game of this one ran (stayWith). The next run is then for the game alone, as after a press of Launch
@@ -128,10 +132,10 @@ type launcher struct {
 	// reads and changes it.
 	kept map[string]*openGame
 	// clicked is set for the next run when the player starts it with a press: the room's button, Launch game or Play
-	// local. That is the launcher's first run, and each one after a press. play takes it as it begins. Such a run may
-	// ask the player about a copy of the game that lacks the room's map (askMissing), and downloads the map into the
-	// game files that the launcher downloaded (gameFiles). A run that starts by itself, for the room's next game, or
-	// as the player's room goes over to the launcher's other title, does neither: the room's button says Download.
+	// local. That is the launcher's first run, and each one after a press. play takes it as it begins. A press of a
+	// Download button, as its note says (pressed), has the run download what the PC lacks (gameFiles). A run that
+	// starts by itself, for the room's next game, or as the player's room goes over to the launcher's other title, is
+	// none.
 	clicked bool
 	// hide hides the launcher's window, once the game it started has a window of its own.
 	hide func()
@@ -205,8 +209,9 @@ type launcher struct {
 	// left is the ID of the room's game that the player's game last ran in, once the player's game was closed. The
 	// launcher starts the player's game into that room's game again only when the player asks (pressed).
 	left string
-	// prepared records whether the PC had what the game of the run's title needs when the launcher last checked. A run
-	// at another title starts without it (play).
+	// prepared records whether the launcher saw to what the game of the run's title needs when it last checked: the PC
+	// has it, or lacks only what the page offers to download, or says where to get (gameFiles). A run at another title
+	// starts without it (play).
 	prepared bool
 	// sayLock has one line at a time written to the run's output (say): a map that is downloaded for a game that runs
 	// writes its lines beside the run's (stayWith).
@@ -287,7 +292,7 @@ func main() {
 		start:  startProgram, rerun: rerun, register: register, unregister: unregister, later: removeLater,
 		copies: steamCopies,
 		tick:   time.Second, retry: time.Second, away: 5 * time.Minute,
-		stays: link, tray: showTray, pick: pickFolder,
+		stays: link, tray: showTray, pick: pickFolder, chosen: make(chan struct{}, 1),
 	}
 	la.notify, la.confirm, la.turn, la.pressed, la.solos, la.hide = la.tell, la.yes, turn, pressed, solos, func() {}
 	if boxes {
@@ -558,7 +563,8 @@ func (la *launcher) serve(ctx context.Context, url string) int {
 		default:
 			again, solo = la.idle(ctx, srv)
 		}
-		asked.of, asked.mapName, _ = pressed(la.home, l, solo)
+		p, _ := pressed(la.home, l, solo)
+		asked.of, asked.mapName, asked.get = p.of, p.mapName, p.get
 		if !again {
 			// The server was updated while the launcher waited, and takes it no more: a later release takes the link,
 			// when there is one.
@@ -642,6 +648,10 @@ func (la *launcher) idle(ctx context.Context, srv *server) (again, solo bool) {
 			srv.resume()
 			la.clicked = true
 			return true, true
+		case <-la.chosen:
+			// The player chose the game's folder in the tray's menu: a run looks at it, and tells the server.
+			srv.resume()
+			return true, false
 		case <-next:
 		case <-rest:
 			srv.rest()
@@ -657,8 +667,11 @@ func (la *launcher) idle(ctx context.Context, srv *server) (again, solo bool) {
 // asks for it. When play fails, it calls failed with its error before it returns, while its output still goes to its
 // log.
 func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool, asked link, failed func(error)) (err error) {
-	clicked := la.clicked // the player started this run with a press; the next run is one only when it is set again
+	// The player started this run with a press, and with the press of a Download button, which has it download what
+	// the PC lacks (gameFiles). The next run is one only when clicked is set again.
+	clicked := la.clicked
 	la.clicked = false
+	get := clicked && asked.get
 	// closeLog ends the run's log, once it has what the run failed at.
 	closeLog := func() {}
 	defer func() {
@@ -771,7 +784,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 		}
 		la.setTitle(t)
 		files()
-		return la.alone(ctx, nil, l, &launcherapi.Play{Player: l.name}, asked.mapName, clicked, done)
+		return la.alone(ctx, nil, l, &launcherapi.Play{Player: l.name}, asked.mapName, get, done)
 	}
 	srv.start()
 	if la.stays {
@@ -809,6 +822,9 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	if solo || play.Room == "" {
 		picked = asked.mapName
 	}
+	if !get {
+		picked = "" // a map that the launcher would download beside a game that runs (resume)
+	}
 	if la.title() != t {
 		// What the PC had ready was for another title's game. Until this run has seen to this title's, a run that
 		// ends tells the server nothing else (idle).
@@ -825,7 +841,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	files()
 	la.say("You are %s on %s.", play.Player, l.host)
 	if solo {
-		return la.alone(ctx, srv, l, play, picked, clicked, done)
+		return la.alone(ctx, srv, l, play, picked, get, done)
 	}
 	// The launcher now prepares the PC, and then reports that the PC has what the game needs (setReady). A room's
 	// game waits for a player whose launcher is still preparing, however long a first download of the game files
@@ -839,14 +855,25 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	if play.Room == "" {
 		n = need{pack: picked}
 	}
-	dir, err := la.gameFiles(ctx, srv, l, play, n, clicked)
-	if err != nil {
+	dir, err := la.gameFiles(ctx, srv, l, play, n, get)
+	var none noGame
+	switch {
+	case errors.As(err, &none) && !la.stays:
+		return err // a run that ends with nothing to play: it says why
+	case errors.As(err, &none):
+		// The PC has no copy of the game. The page offers its download, or says where to get it, and a press of its
+		// Download button starts the next run (pressed, below). The launcher has seen to what it can: the PC is
+		// ready as far as it goes, as for a map that the game files lack.
+		la.say("%v", err)
+		srv.setNone()
+	case err != nil:
 		return err
+	default:
+		if zones := info(play, t).Zones; len(zones) > 0 {
+			la.tellHas(srv, dir, zones) // which maps the game folder has, for the page to say (launcherapi.Title)
+		}
 	}
 	done()
-	if zones := info(play, t).Zones; len(zones) > 0 {
-		la.tellHas(srv, dir, zones) // which maps the game folder has, for the page to say (launcherapi.Title)
-	}
 	srv.setReady(true)
 	la.prepared = true
 	la.doing(ctx, srv, "")
@@ -868,13 +895,16 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 			return nil // the room plays another title now: the next run is at that one (serve)
 		case play.Game != nil && la.left != "" && play.Game.ID == la.left:
 			return nil // the game the player's game left: the player has to ask for it (idle)
-		case play.Game != nil && t == titleT7 && !hasZone(dir, play.Needs):
-			// The folder lacks the room's map, and BOIII's game would only say so. The room says that the map is
-			// missing, and its button downloads it where the server sends game files (pressed, below).
+		case play.Game != nil && (dir == "" || t == titleT7 && !hasZone(dir, play.Needs)):
+			// The PC has no copy of the game, or the folder lacks the room's map, and BOIII's game would only say so.
+			// The room says that the map is missing, and its button downloads it where the server sends game files
+			// (pressed, below).
 		case play.Game != nil:
 			return la.stay(ctx, srv, l, play, dir)
 		case play.InGame:
 			la.say("Your game is in the room's game already.")
+			return nil
+		case play.Room == "" && dir == "":
 			return nil
 		case play.Room == "":
 			la.say("")
@@ -889,12 +919,16 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-la.pressed:
-			// While the game folder lacks the room's map, the room's button says Download. The run then starts again
-			// (serve), and asks the player what to do (askMissing). Any other press has nothing to do here.
-			if now, _, err := srv.latest(); err == nil && now != nil && !hasZone(dir, now.Needs) {
+			// While the PC lacks the game or the room's map, the room's button says Download. The run then starts
+			// again (serve), and downloads it (gameFiles). Any other press has nothing to do here.
+			if now, _, err := srv.latest(); err == nil && now != nil && (dir == "" || !hasZone(dir, now.Needs)) {
 				la.clicked = true
 				return nil
 			}
+		case <-la.chosen:
+			// The player chose the game's folder in the tray's menu: the next run looks at the game files again,
+			// and tells the server what the PC has now.
+			return nil
 		case <-la.solos:
 			// The room's Launch game, or the lobby's Play local: the player's game starts now, at its menu, and joins
 			// the room's game from there once that is up. The next run starts it (serve, alone).
@@ -1381,12 +1415,14 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 				// local, which asks for a title, and maybe for a map of it (pressed). A map of this game's title is
 				// got for the game that runs. For the launcher's other title, a launcher that stays goes over to
 				// that one, and this game stays open (keep): the next run gets the PC ready for it (serve).
-				of, mapName, noted := pressed(la.home, l, false)
-				switch asks := titleOf(of); {
+				p, noted := pressed(la.home, l, false)
+				switch asks := titleOf(p.of); {
 				case !ok || play.Room != "" || !noted:
 					asked = true
 				case asks == t:
-					pick(mapName)
+					if p.get { // a map's Download, in Play local
+						pick(p.mapName)
+					}
 				case asks != nil && la.stays:
 					other()
 					la.clicked, la.prepareNow = true, true
@@ -1398,16 +1434,12 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 				// or stays with it, as after a press while the launcher waits (play, serve), and this game stays open
 				// (keep). Not while this game is in a room's game, which the launcher sees to, nor without the press's
 				// note of the title that it asks for.
-				of, mapName, noted := pressed(la.home, l, true)
-				asks := titleOf(of)
+				p, noted := pressed(la.home, l, true)
+				asks := titleOf(p.of)
 				if la.stays && noted && !(ok && play.InGame) && asks != nil && asks != t {
 					other()
 					la.clicked, la.launchNow = true, true
 					return nil
-				}
-				// A press for the game that runs: the map that it names is got for it.
-				if asks == t {
-					pick(mapName)
 				}
 			case <-next:
 			case <-time.After(la.tick):
@@ -1486,8 +1518,9 @@ func (la *launcher) getPicked(ctx context.Context, srv *server, from, mapName st
 //
 // mapName is the map of the title that the link names, or "": the room's, from a room. Where the server sends the
 // title's game files a map at a time, and the game's folder is the launcher's own, the launcher gets that map's first.
-// clicked: the player started the run with a press, as they do each game alone (gameFiles).
-func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launcherapi.Play, mapName string, clicked bool, done func()) error {
+// get: a Download button of the page started the run, which has the launcher download that map (gameFiles). Where
+// the PC has no copy of the game, the launcher launches nothing: the page offers the game's download, as for a room.
+func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launcherapi.Play, mapName string, get bool, done func()) error {
 	t := la.title()
 	if t == titleT7 {
 		if err := la.haveBoiii(ctx, srv); err != nil {
@@ -1497,7 +1530,15 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		return err
 	}
 	la.doing(ctx, srv, checking)
-	dir, err := la.gameFiles(ctx, srv, l, play, need{pack: mapName}, clicked)
+	dir, err := la.gameFiles(ctx, srv, l, play, need{pack: mapName}, get)
+	if none := (noGame{}); errors.As(err, &none) && srv != nil {
+		la.say("%v", err)
+		srv.setNone()
+		srv.setReady(true)
+		la.prepared = true
+		la.doing(ctx, srv, "")
+		return nil
+	}
 	if err != nil {
 		return err
 	}

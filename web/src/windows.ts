@@ -203,18 +203,20 @@ export function launcherSays(v: View, launches: boolean): MainButton | null {
 /**
  * What the page knows of a game of the player's own PC, on this PC: that the launcher found the game there, whether
  * the folder is the player's own copy of it (own), which the launcher downloads nothing into, and the maps that the
- * folder has, or null where the launcher has not said. It is what the player's launcher says while it runs and is at
- * that game. The launcher stops saying it a while after the player's last room, so the browser's storage keeps what
- * it said last, and the page goes by that meanwhile: it is what the PC most likely has still. null: no launcher of
- * the player's has had the game ready in this browser.
+ * folder has, or null where the launcher has not said. none: the launcher found no copy of the game on the PC, and
+ * the page offers its download. It is what the player's launcher says while it runs and is at that game. The
+ * launcher stops saying it a while after the player's last room, so the browser's storage keeps what it said last,
+ * and the page goes by that meanwhile: it is what the PC most likely has still. null: no launcher of the player's
+ * has looked for the game in this browser.
  */
-export interface OnPC { own: boolean; maps: string[] | null }
+export interface OnPC { own: boolean; maps: string[] | null; none?: boolean }
 
 export function onPC(v: View, of: string): OnPC | null {
   const you = v.you;
   const key = 'zombies-pc-' + of;
   if (you.launcher && you.launcherOf === of && (you.launcherFolder || you.launcherReady)) {
     const now: OnPC = { own: !!you.launcherOwn, maps: you.launcherFolder ? you.launcherMaps || [] : null };
+    if (you.launcherNone) now.none = true;
     const text = JSON.stringify(now);
     if (store.get(key) !== text) store.set(key, text);
     return now;
@@ -223,7 +225,7 @@ export function onPC(v: View, of: string): OnPC | null {
     const kept = JSON.parse(store.get(key) || 'null') as OnPC | null;
     if (!kept || typeof kept !== 'object') return null;
     const maps = Array.isArray(kept.maps) ? kept.maps.filter((m) => typeof m === 'string') : null;
-    return { own: kept.own === true, maps };
+    return kept.none === true ? { own: false, maps: null, none: true } : { own: kept.own === true, maps };
   } catch {
     return null; // what the storage has is none of this page's
   }
@@ -251,19 +253,19 @@ let stopWatching = (): void => {};
  * the room then shows the line that installs the launcher (launcherMissed).
  *
  * With solo, the link asks the launcher to start a game for the player alone, under their name: the game of, with
- * the map of it that the link names, which the launcher gets first where its game files lack it (a room's Launch
- * game names the room's). A
- * page that can't reach its server sends no key: the launcher then calls no server, and plays from what the PC has
+ * the map of it that the link names (a room's Launch game names the room's). A page that can't reach its server sends
+ * no key: the launcher then calls no server, and plays from what the PC has
  * (internal/launcherapi). The server can't tell such a page of the launcher, so its button says that the game starts
  * for a while, and the page takes nothing for a sign that the PC has no launcher.
  *
  * Without solo, the launcher gets the PC ready and starts nothing. A room's button names no game: the launcher goes
  * by the player's room. Play local, which a player in no room is at, names the game of, and with map, a map of it
- * for the launcher to download (solo.ts).
+ * for the launcher to download (solo.ts). get is for a Download button, which says the size: the launcher downloads
+ * game files for no other click (launcher/files.go: gameFiles).
  */
-export function openLauncher(solo = false, of = '', map = ''): void {
+export function openLauncher(solo = false, of = '', map = '', get = false): void {
   const link = launcherLink({ host: location.host, tls: location.protocol === 'https:',
-    key: solo && offline ? '' : me.key || '', solo, name: (view && view.you.name) || me.name || '', of, map });
+    key: solo && offline ? '' : me.key || '', solo, name: (view && view.you.name) || me.name || '', of, map, get });
   stopWatching();
   openedSolo = solo;
   openedWith = view && view.you.launcher && !offline ? launcherState(view.you) : '';

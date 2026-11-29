@@ -2,14 +2,16 @@
 // send each other, over the server's HTTP port. The server's side is server/launcher.go. A link on the room's page
 // starts the launcher:
 //
-//	zombies-launcher://<host>[:<port>]/play?key=<key>[&of=<title>][&map=<map>][&tls=0]
+//	zombies-launcher://<host>[:<port>]/play?key=<key>[&of=<title>][&map=<map>][&get=1][&tls=0]
 //	zombies-launcher://<host>[:<port>]/play?solo=1&name=<name>[&of=<title>][&map=<map>][&key=<key>][&tls=0]
 //
 // The first has the launcher get the player's PC ready for a game, and start none until a room's game does: the game
 // of the title of the player's room, on the room's map. A room's button opens it, and names neither. While the player
 // is in no room, the lobby's Play local opens it, and the PC is made ready for the title of (T6 when the link names
 // none): where the server sends that title's game files a map at a time, the launcher gets the map that the link
-// names, which is how Play local downloads a map.
+// names, which is how Play local downloads a map. get=1 is the link of a Download button, which says the size: the
+// room's, or Play local's, of the game or of a map of it. The launcher downloads game files for that link alone, and
+// for no other: it tells the server what the PC lacks (has, none), and the page offers its download.
 //
 // The second launches a game: Play local's Launch game, and a room's. The launcher starts the game at its menu, for
 // the player to play alone under their name, and joins no room's game. The game is the title of (T6 when the link
@@ -34,7 +36,7 @@
 //	                                the server takes it from a launcher of any version. The player's room then shows
 //	                                at once that the launcher starts, where its next call may come only after the
 //	                                launcher has updated itself
-//	GET  /launcher/play[?of=<title>][&ready=1][&game=1][&has=<zones>][&own=1][&seen=<version>]
+//	GET  /launcher/play[?of=<title>][&ready=1][&game=1][&has=<zones>][&own=1][&none=1][&seen=<version>]
 //	                                Play: what the player's PC is to play now. of is the title that the launcher is
 //	                                at, which ready and has are of: the title of the player's room, or the one that
 //	                                the player asked for while in none. A launcher that sends none is at T6. The
@@ -45,7 +47,10 @@
 //	                                another zone then shows that the player's copy lacks the map. With has, own=1
 //	                                says that the folder is the player's own copy of the game, which the launcher
 //	                                only reads: it downloads a map only into game files that it downloaded itself,
-//	                                and the page offers a map's download only for those. It sends game=1 while the
+//	                                and the page offers a map's download only for those. none=1 says that the PC has
+//	                                no copy of the title's game: the page offers to download the whole game, where
+//	                                the server sends its game files, and the launcher sends ready=1 with it, as it
+//	                                has seen to what it can. It sends game=1 while the
 //	                                player's game runs, which it started: the player's room offers to launch the
 //	                                game, at its menu, only while it doesn't. With seen, the version of the
 //	                                answer the launcher has (Play.Version), the server holds the call until its

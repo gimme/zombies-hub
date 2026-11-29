@@ -137,6 +137,11 @@ export interface You {
   launcherFolder?: boolean;
   launcherMaps?: string[];
   launcherOwn?: boolean;
+  /**
+   * Their launcher found no copy of the game on their PC. The page offers to download the whole game, where the
+   * server sends it (Title.downloads), and says where else to get it otherwise.
+   */
+  launcherNone?: boolean;
 }
 
 /** A room in the list of rooms (server/rooms.go: roomItem). A room listed as private has no code. */

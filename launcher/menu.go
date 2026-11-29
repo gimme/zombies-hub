@@ -220,6 +220,10 @@ func (la *launcher) chooseFolder(t *title) {
 		s.known, s.dir, s.own, s.chosen = true, own, true, true
 		running = s.running()
 	})
+	select {
+	case la.chosen <- struct{}{}: // the run looks again, and the page says what the PC has now
+	default:
+	}
 	if running {
 		la.notify(fmt.Sprintf("%s starts from here next time.\n\n%s", t.name, own), false)
 	}
@@ -250,7 +254,7 @@ func (la *launcher) deleteFiles(t *title) {
 	la.share(t, func(s *gameState) { now = *s })
 	question := fmt.Sprintf("Delete the downloaded %s files (%s)?\n\n%s", t.name, megabytes(bytes), files)
 	if now.dir == files {
-		question += "\n\nThe game uses them now. The launcher will ask where the game is next time."
+		question += "\n\nThe game uses them now. The page's Download button gets them again."
 	}
 	if !la.confirm(question) {
 		return

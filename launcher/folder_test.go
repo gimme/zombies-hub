@@ -182,53 +182,54 @@ func TestFoundCopyAsksNothing(t *testing.T) {
 	quit()
 }
 
-// The player chooses their copy's folder in the question, as the launcher found none. The launcher keeps the folder,
-// starts the game from it and downloads nothing; the next run asks nothing. A folder above the game's own, as a Steam
-// library has it, is as good.
-func TestChooseOwnFolder(t *testing.T) {
+// On a PC where the launcher finds no copy of the game, it asks nothing, downloads nothing and starts nothing: it tells
+// the server that the PC has none, and that it has seen to what it can, and the room offers the download. The player
+// shows it their copy in the tray's menu instead: the launcher looks again at once, tells the server which maps the
+// folder has, and the game starts from it. A folder above the game's own, as a Steam library has it, is as good.
+func TestNoGameUntilChosen(t *testing.T) {
 	l := downloading(t, "")
-	root := t.TempDir()
-	library := filepath.Join(root, "SteamLibrary")
+	library := filepath.Join(t.TempDir(), "SteamLibrary")
 	own := copyOf(t, filepath.Join(library, "steamapps", "common", titleT6.folder))
-	for _, picked := range []string{own, library} {
-		tl := newTestLauncher(t, "")
-		d := answer(tl, true)
-		d.choices, d.picks = []int{0}, []string{picked}
-		if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-			!strings.Contains(tl.started[0].line, `t6zm "`+own+`" -lan`) {
-			t.Fatalf("chose %s: %d, started %+v\n%s", picked, code, tl.started, tl.out)
-		}
-		if len(d.answers) != 1 || len(d.answers[0]) != 3 || !strings.HasPrefix(d.answers[0][0], "Choose folder…") ||
-			!strings.HasPrefix(d.answers[0][1], "Download\n") || !strings.HasPrefix(d.answers[0][2], "Download to another folder…") {
-			t.Errorf("chose %s: the question's answers were %q", picked, d.answers)
-		}
-		if c := configOf(tl); c.T6 != own || isFile(filepath.Join(tl.home, "t6", "binkw32.dll")) {
-			t.Errorf("chose %s: the config has %+v, or the launcher downloaded the game files", picked, c)
-		}
-		tl.again("")
-		if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-			!strings.Contains(tl.started[0].line, `t6zm "`+own+`" -lan`) || len(d.asked) != 1 || len(d.titles) != 1 {
-			t.Errorf("chose %s, then the next run: %d, started %+v, asked %q\n%s", picked, code, tl.started, d.asked, tl.out)
-		}
-	}
-	// a server that sends no game files asks for the folder alone
-	l.mu.Lock()
-	l.play.Downloads = false
-	l.mu.Unlock()
+	write(t, filepath.Join(own, "zone", "all", "zm_tomb.ff"), "Origins")
+	l.play.Zones = []string{"zone/all/zm_tomb.ff"}
 	tl := newTestLauncher(t, "")
 	d := answer(tl, true)
-	d.choices, d.picks = []int{0}, []string{own}
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-		!strings.Contains(tl.started[0].line, `t6zm "`+own+`" -lan`) || len(d.answers) != 1 ||
-		len(d.answers[0]) != 1 || !strings.HasPrefix(d.answers[0][0], "Choose folder…\n") {
-		t.Errorf("a server that sends no files: %d, started %+v, answers %q\n%s", code, tl.started, d.answers, tl.out)
+	g, menu, quit := stayWithTray(t, tl, l.link(), true)
+	defer quit()
+	eventually(t, "the launcher said that the PC has no copy of the game, and is ready as far as it goes", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		n := len(l.nones)
+		return n > 0 && l.nones[n-1] && l.ready[n-1] && l.has[n-1] == "-"
+	})
+	time.Sleep(50 * time.Millisecond)
+	if n, picked, told := d.seen(); n+picked+told != 0 || g.count() != 0 || isFile(filepath.Join(tl.home, "t6", "binkw32.dll")) {
+		t.Fatalf("on a PC without the game: %d questions, %d folders, %d messages, %d games started, or a download",
+			n, picked, told, g.count())
+	}
+	d.mu.Lock()
+	d.picks = []string{library}
+	d.mu.Unlock()
+	item(t, menu, "Choose Black Ops II folder…").do()
+	eventually(t, "the game started from the copy that the player chose", func() bool { return g.count() == 1 })
+	if line := g.line(0); !strings.Contains(line, `t6zm "`+own+`" -lan`) {
+		t.Errorf("the game started with %s", line)
+	}
+	l.mu.Lock()
+	n := len(l.nones)
+	none, has := l.nones[n-1], l.has[n-1]
+	l.mu.Unlock()
+	if none || has != "zone/all/zm_tomb.ff" {
+		t.Errorf("what the launcher said last of the PC: none %v, has %q", none, has)
+	}
+	if c := configOf(tl); c.T6 != own || isFile(filepath.Join(tl.home, "t6", "binkw32.dll")) {
+		t.Errorf("the config has %+v, or the launcher downloaded the game files", c)
 	}
 }
 
-// A folder without the game, or with a path the game can't read, gets one message that says what the folder needs,
-// and the player chooses again, or cancels. Cancelling changes nothing.
+// A folder without the game, or with a path the game can't read, gets one message in the menu's "Choose Black Ops II
+// folder…" that says what the folder needs, and the player chooses again, or cancels. Cancelling changes nothing.
 func TestChooseWrongFolder(t *testing.T) {
-	l := downloading(t, "")
 	root := t.TempDir()
 	wrong := filepath.Join(root, "Documents")
 	write(t, filepath.Join(wrong, "notes.txt"), "notes")
@@ -236,13 +237,10 @@ func TestChooseWrongFolder(t *testing.T) {
 	own := copyOf(t, filepath.Join(root, "Games", titleT6.folder))
 	tl := newTestLauncher(t, "")
 	d := answer(tl, true)
-	d.choices, d.picks = []int{0, -1}, []string{wrong}
-	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 ||
-		!strings.Contains(tl.out.String(), "Nothing was downloaded") {
-		t.Fatalf("a wrong folder, then Cancel: %d, started %+v\n%s", code, tl.started, tl.out)
-	}
-	if len(d.asked) != 2 || !strings.HasPrefix(d.asked[1], "Black Ops II isn't in that folder.\n\n"+wrong) ||
-		!strings.Contains(d.asked[1], "t6zm.exe") || !slices.Equal(d.answers[1], []string{"Choose another folder…"}) {
+	d.choices, d.picks = []int{-1}, []string{wrong}
+	tl.chooseFolder(titleT6)
+	if len(d.asked) != 1 || !strings.HasPrefix(d.asked[0], "Black Ops II isn't in that folder.\n\n"+wrong) ||
+		!strings.Contains(d.asked[0], "t6zm.exe") || !slices.Equal(d.answers[0], []string{"Choose another folder…"}) {
 		t.Errorf("a wrong folder: asked %q, %q", d.asked, d.answers)
 	}
 	if _, err := os.Stat(tl.configFile()); err == nil {
@@ -250,79 +248,53 @@ func TestChooseWrongFolder(t *testing.T) {
 			t.Errorf("a wrong folder, then Cancel: the config has %+v", c)
 		}
 	}
-	if isFile(filepath.Join(tl.home, "t6", "binkw32.dll")) {
-		t.Error("a wrong folder, then Cancel: the launcher downloaded the game files")
-	}
 	// a folder whose path the game can't read, then a wrong one, then the game's
-	tl.again("")
 	d.asked, d.answers = nil, nil
-	d.choices, d.picks = []int{0, 0, 0}, []string{zoe, wrong, own}
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-		!strings.Contains(tl.started[0].line, `t6zm "`+own+`" -lan`) {
-		t.Fatalf("chose again: %d, started %+v\n%s", code, tl.started, tl.out)
-	}
-	if len(d.asked) != 3 || !strings.Contains(d.asked[1], "can't run from that folder") || !strings.Contains(d.asked[1], "A to Z") ||
-		!strings.Contains(d.asked[2], "isn't in that folder") || configOf(tl).T6 != own {
+	d.choices, d.picks = []int{0, 0}, []string{zoe, wrong, own}
+	tl.chooseFolder(titleT6)
+	if len(d.asked) != 2 || !strings.Contains(d.asked[0], "can't run from that folder") || !strings.Contains(d.asked[0], "A to Z") ||
+		!strings.Contains(d.asked[1], "isn't in that folder") || configOf(tl).T6 != own {
 		t.Errorf("chose again: asked %q, config %+v", d.asked, configOf(tl))
 	}
 }
 
-// The player has the launcher download the game files: into its own folder, or into a folder they choose, which the
-// launcher keeps. A folder with other things in it gets a folder of the game's own in it. A folder with the game in it
-// needs no download.
-func TestDownloadAsChosen(t *testing.T) {
+// The page's Download button has the launcher download the game files into its own folder, and asks nothing. Any
+// other link downloads none: a run that ends with nothing to play says why. The next run plays from the files that
+// the launcher downloaded, and downloads nothing more. A server that sends no game files has the launcher say where
+// the game is to come from.
+func TestDownloadAtItsButton(t *testing.T) {
 	l := downloading(t, "")
 	tl := newTestLauncher(t, "")
 	d := answer(tl, true)
-	d.choices = []int{1}
 	files := filepath.Join(tl.home, "t6")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-		!strings.Contains(tl.started[0].line, `t6zm "`+files+`" -lan`) || read(t, filepath.Join(files, "zone", "all", "zm_tomb.ff")) != "Origins" ||
-		len(d.titles) != 0 || !strings.Contains(d.answers[0][1], files) {
-		t.Fatalf("Download: %d, started %+v, pickers %q, answers %q\n%s", code, tl.started, d.titles, d.answers, tl.out)
+	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 ||
+		isFile(filepath.Join(files, "binkw32.dll")) || !strings.Contains(tl.out.String(),
+		"Couldn't find Black Ops II on this PC. The page's Download button gets its game files.") {
+		t.Fatalf("no Download: %d, started %+v\n%s", code, tl.started, tl.out)
 	}
 	tl.again("")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 || len(d.asked) != 1 ||
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 || len(tl.started) != 1 ||
+		!strings.Contains(tl.started[0].line, `t6zm "`+files+`" -lan`) || read(t, filepath.Join(files, "zone", "all", "zm_tomb.ff")) != "Origins" {
+		t.Fatalf("Download: %d, started %+v\n%s", code, tl.started, tl.out)
+	}
+	tl.again("")
+	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
 		strings.Contains(tl.out.String(), "Downloading") {
-		t.Errorf("Download, then the next run: %d, asked %q\n%s", code, d.asked, tl.out)
+		t.Errorf("Download, then the next run: %d\n%s", code, tl.out)
 	}
-	root := t.TempDir()
-	empty := filepath.Join(root, "Zombies")
-	if err := os.MkdirAll(empty, 0o755); err != nil {
-		t.Fatal(err)
+	// the run that ended said why in a message too, as it has no page to say it on (link)
+	if n, picked, told := d.seen(); n+picked != 0 || told != 1 || !strings.HasPrefix(d.lastTold(), "Couldn't find") {
+		t.Errorf("the launcher asked %d questions, showed %d folder pickers and %d messages: %q", n, picked, told, d.told)
 	}
-	busy := filepath.Join(root, "Games")
-	write(t, filepath.Join(busy, "another game.exe"), "another game")
-	own := copyOf(t, filepath.Join(root, "Mine", titleT6.folder))
-	for _, c := range []struct{ picked, files string }{
-		{empty, empty},
-		{busy, filepath.Join(busy, titleT6.folder)},
-		{filepath.Dir(own), ""}, // the game is there: nothing to download
-	} {
-		tl := newTestLauncher(t, "")
-		d := answer(tl, true)
-		d.choices, d.picks = []int{2}, []string{c.picked}
-		want := c.files
-		if want == "" {
-			want = own
-		}
-		if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-			!strings.Contains(tl.started[0].line, `t6zm "`+want+`" -lan`) || len(d.titles) != 1 || !strings.Contains(d.titles[0], "where to download") {
-			t.Fatalf("Download into %s: %d, started %+v, pickers %q\n%s", c.picked, code, tl.started, d.titles, tl.out)
-		}
-		cfg := configOf(tl)
-		if c.files != "" && (cfg.T6Files != c.files || read(t, filepath.Join(c.files, "binkw32.dll")) != "bink") ||
-			c.files == "" && (cfg.T6 != own || isFile(filepath.Join(own, syncFile))) {
-			t.Errorf("Download into %s: the config has %+v", c.picked, cfg)
-		}
-		tl.again("")
-		if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-			!strings.Contains(tl.started[0].line, `t6zm "`+want+`" -lan`) || len(d.asked) != 1 || strings.Contains(tl.out.String(), "Downloading") {
-			t.Errorf("Download into %s, then the next run: %d, started %+v, asked %q\n%s", c.picked, code, tl.started, d.asked, tl.out)
-		}
-	}
-	if read(t, filepath.Join(busy, "another game.exe")) != "another game" {
-		t.Error("the download changed a file of the folder it was put in")
+	// a server that sends no game files
+	l.mu.Lock()
+	l.play.Downloads = false
+	l.mu.Unlock()
+	tl = newTestLauncher(t, "")
+	answer(tl, true)
+	if code := tl.run(context.Background(), []string{l.download()}); code == 0 || len(tl.started) != 0 || !strings.Contains(tl.out.String(),
+		"Couldn't find Black Ops II on this PC. Install it with Steam, or choose its folder in the launcher's menu.") {
+		t.Errorf("a server that sends no files: %d, started %+v\n%s", code, tl.started, tl.out)
 	}
 }
 
@@ -357,9 +329,8 @@ func TestMenuChoosesTheFolder(t *testing.T) {
 	l.play.Plutonium = 1 // the revision of the tests' updater: a game that runs could join the next game, but for its folder
 	tl := newTestLauncher(t, "")
 	d := answer(tl, true)
-	d.choices = []int{1} // download them
 	files := filepath.Join(tl.home, "t6")
-	g, menu, quit := stayWithTray(t, tl, l.link(), true)
+	g, menu, quit := stayWithTray(t, tl, l.download(), true)
 	eventually(t, "the game started from the files downloaded", func() bool { return g.count() == 1 })
 	if line := g.line(0); !strings.Contains(line, `t6zm "`+files+`" -lan`) {
 		t.Fatalf("the game started with %s", line)
@@ -402,7 +373,7 @@ func TestMenuChoosesTheFolder(t *testing.T) {
 	if line := g.line(2); !strings.Contains(line, `t6zm "`+own+`" -lan`) {
 		t.Errorf("the next run started the game with %s", line)
 	}
-	if asked, picked, _ := d.seen(); asked != 1 || picked != 1 {
+	if asked, picked, _ := d.seen(); asked != 0 || picked != 1 {
 		t.Errorf("asked %d questions and showed %d pickers: %q", asked, picked, d.asked)
 	}
 	quit()
@@ -414,9 +385,8 @@ func TestMenuDeletesTheDownload(t *testing.T) {
 	l := downloading(t, "one")
 	tl := newTestLauncher(t, "")
 	d := answer(tl, true)
-	d.choices = []int{1}
 	files := filepath.Join(tl.home, "t6")
-	g, menu, quit := stayWithTray(t, tl, l.link(), true)
+	g, menu, quit := stayWithTray(t, tl, l.download(), true)
 	eventually(t, "the game started", func() bool { return g.count() == 1 })
 	d.mu.Lock()
 	d.confirms = []bool{true, true}
@@ -426,14 +396,14 @@ func TestMenuDeletesTheDownload(t *testing.T) {
 	if told := d.lastTold(); !strings.HasPrefix(told, "Close Black Ops II first") {
 		t.Errorf("with the game running, the menu said %q", told)
 	}
-	if asked, _, _ := d.seen(); asked != 1 || read(t, filepath.Join(files, "binkw32.dll")) != "bink" {
+	if asked, _, _ := d.seen(); asked != 0 || read(t, filepath.Join(files, "binkw32.dll")) != "bink" {
 		t.Fatalf("with the game running, the menu asked %q, or deleted files", d.asked)
 	}
 	g.stays.Store(false)
 	g.closeAll()
 	del.do()
-	if asked, _, _ := d.seen(); asked != 2 || !strings.Contains(d.asked[1], "Delete the downloaded Black Ops II files") ||
-		!strings.Contains(d.asked[1], files) || !strings.Contains(d.asked[1], "will ask where the game is") {
+	if asked, _, _ := d.seen(); asked != 1 || !strings.Contains(d.asked[0], "Delete the downloaded Black Ops II files") ||
+		!strings.Contains(d.asked[0], files) || !strings.Contains(d.asked[0], "Download button gets them again") {
 		t.Errorf("with the game closed, the menu asked %q", d.asked)
 	}
 	if _, err := os.Stat(files); err == nil || !strings.Contains(d.lastTold(), "Deleted") {
@@ -452,8 +422,7 @@ func TestMenuDeletesWhileTheLauncherWaits(t *testing.T) {
 	l.play.Game = nil // the room's game is not up yet
 	tl := newTestLauncher(t, "")
 	d := answer(tl, true)
-	d.choices = []int{1}
-	g, menu, quit := stayWithTray(t, tl, l.link(), false)
+	g, menu, quit := stayWithTray(t, tl, l.download(), false)
 	eventually(t, "the PC is ready, with the files downloaded", func() bool {
 		l.mu.Lock()
 		defer l.mu.Unlock()

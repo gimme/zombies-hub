@@ -88,7 +88,7 @@ import { reload } from './server';
 import { hello } from './session';
 import { bo1Settings } from './settings';
 import { openHome, showKept } from './show';
-import { openSolo, soloConnects, soloGets, soloLaunches } from './solo';
+import { openSolo, soloConnects, soloDownloads, soloGets, soloLaunches } from './solo';
 import { soundsInit } from './sounds';
 import { store } from './storage';
 import { openLauncher } from './windows';
@@ -182,6 +182,7 @@ const roomDoes: Record<string, () => unknown> = {
   rejoin: () => playHere(true), // back to the player's character, which waits in the game for a few minutes
   here: () => playHere(false), // from another tab of the player's
   launch: () => openLauncher(), // a game that the player's own PC plays, of Black Ops II or III
+  download: () => openLauncher(false, '', '', true), // what the player's PC lacks of that game, for the room's map
 };
 
 // Starts the page, once it has the engine's host. Everything that shows the lobby reads the host's store.
@@ -258,8 +259,10 @@ function startLobbyPage(): void {
   const playButton = $<HTMLButtonElement>('playalone');
   playButton.onclick = () => {
     if (isOff(playButton)) return;
-    // a game that the player's own PC plays: the launcher gets the PC ready for it first (Connect), or launches it
-    if (soloLaunches) openLauncher(!soloConnects, soloLaunches);
+    // a game that the player's own PC plays: the launcher gets the PC ready for it first (Connect), downloads it
+    // (Download), or launches it
+    if (soloLaunches && soloDownloads) openLauncher(false, soloLaunches, '', true);
+    else if (soloLaunches) openLauncher(!soloConnects, soloLaunches);
     else if (soloGets) getMap(view ? soloMapName(view) : '', soloGets);
     else playAlone();
   };

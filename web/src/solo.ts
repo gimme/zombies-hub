@@ -32,7 +32,7 @@ import { showDesc, showMaps } from './mapgrid';
 import { cameTo, hasTitle, lastTitle, mapInfo, mapPicture, soloMapName, t5Maps } from './maps';
 import { showNotice } from './notice';
 import { params } from './params';
-import { inWords, placeInstall, showInstall, site, type Words } from './room';
+import { inWords, noGame, placeInstall, showInstall, site, type Words } from './room';
 import { served } from './server';
 import { bo1Settings } from './settings';
 import { menuSound } from './sounds';
@@ -46,10 +46,12 @@ export let soloGets = '';
 /**
  * The game that the view's button opens the launcher for, on the player's own PC, by its title's id (main.ts), or ''
  * while the view shows Black Ops, which the page plays. soloConnects: the button has the launcher get the PC ready,
- * and launches nothing, as the page knows nothing yet of that game on this PC (showSoloPC).
+ * and launches nothing, as the page knows nothing yet of that game on this PC (showSoloPC). soloDownloads: the button
+ * is Download, for a PC with no copy of the game, and has the launcher download it, and launch nothing.
  */
 export let soloLaunches = '';
 export let soloConnects = false;
+export let soloDownloads = false;
 
 /**
  * Whether the page offers a game of the players' own PCs to play locally: the server hosts it, and the launcher
@@ -157,9 +159,11 @@ function showSoloTitle(v: View, offered: string[], of: string): void {
  * which opens the launcher.
  *
  * The button goes by what the page knows of the game on this PC (windows.ts: onPC). While it knows nothing, the
- * button is Connect, as a room's is: the launcher gets the PC ready for the game, and asks where the game is, or
- * whether to download it, where it finds none. Once the launcher has had the game ready, in this visit or an earlier
- * one, the button is Launch game: the launcher starts the game at its menu, and the button says Game running while
+ * button is Connect, as a room's is: the launcher gets the PC ready for the game, and downloads nothing. Where it
+ * found no copy of the game, the button is Download, with the size, where the server sends the game's files: the
+ * launcher downloads them, and launches nothing (launcher/files.go: gameFiles). Where the server sends none, the line
+ * under it says where the game is to come from, and the button has the launcher look again. Once the launcher has had the game ready,
+ * in this visit or an earlier one, the button is Launch game: the launcher starts the game at its menu, and the button says Game running while
  * that game runs. Meanwhile the button says what the launcher does, from what the server says of it, as a room's does
  * (windows.ts: launcherSays), and Try again after a try that failed, with what it failed at under it. A page that
  * can't reach its server hears nothing of the launcher: its button is Launch game, and says that the game starts for
@@ -186,24 +190,34 @@ function showSoloPC(v: View, of: string): void {
   }
   desc.classList.remove('hidden');
   if (v.you.launcher) launcherSeen(v.you);
-  // The card says no size of the game's files: the launcher says it, where it asks before it downloads them
-  // (launcher/files.go: askFiles).
   const pc = onPC(v, of);
   const says = launcherSays(v, true);
   soloConnects = !pc && !offline;
+  // a PC with no copy of the game: the game's download, where the server sends its game files, and else a look again,
+  // as Connect does
+  const none = !!pc && !!pc.none && !offline && !v.you.launcherFailed;
+  soloDownloads = none && !!title && !!title.downloads;
+  if (none) soloConnects = true;
+  let lacks = '';
   // While the game runs that the launcher started, a press would start nothing, as in a room (room.ts: showLaunch).
   // The launcher's other title still launches: the launcher goes over to it, and leaves this game open.
   const runs = !!v.you.launcher && !!v.you.launcherGame && v.you.launcherOf === of;
   const running = "Your game is open. It joins your next room's game from its menu.";
-  const does: MainButton = runs ? { label: 'Game running', title: running, disabled: true }
+  let does: MainButton = runs ? { label: 'Game running', title: running, disabled: true }
     : { label: v.you.launcherFailed ? 'Try again' : soloConnects ? 'Connect' : 'Launch game' };
+  if (soloDownloads) {
+    does = { label: 'Download' + (title && title.bytes ? ' · ' + bytesText(title.bytes) : '') };
+  } else if (none) {
+    lacks = noGame((title && title.name) || TITLES[of]);
+    does = { label: 'Check again' };
+  }
   setButton($('playalone'), says || does, true);
   soloGets = '';
   showSoloMaps(v, of, pc, !says);
-  // The launcher has no window, so the page says what it failed at.
+  // The launcher has no window, so the page says what it failed at, and where the game is to come from.
   const note = $('solonote');
-  note.textContent = v.you.launcherFailed || '';
-  note.classList.toggle('hidden', !v.you.launcherFailed);
+  note.textContent = v.you.launcherFailed || lacks;
+  note.classList.toggle('hidden', !v.you.launcherFailed && !lacks);
   $('settings').classList.add('hidden'); // Black Ops' options
   placeInstall($('soloinstall'));
   showInstall(v, !offline, of);
@@ -225,6 +239,8 @@ function showSoloPC(v: View, of: string): void {
  *   - "Not installed" otherwise: in the player's own copy of the game, which the launcher only reads, and for a map
  *     of no pack of its own, which comes with what every map needs.
  *
+ * A PC with no copy of the game has no tiles: the main button downloads the game first (showSoloPC).
+ *
  * A map that the server lacks is greyed out. The tiles are made again only when what they say changes, so that one
  * keeps the focus.
  */
@@ -232,7 +248,8 @@ function showSoloMaps(v: View, of: string, pc: OnPC | null, free: boolean): void
   const title = v.titles.find((t) => t.id === of);
   const maps = mapsOf(v.maps, of);
   const grid = $('solomaps');
-  const shows = !!title && !!title.downloads && maps.some((m) => m.bytes);
+  // A PC with no copy of the game gets the game first, with the main button.
+  const shows = !!title && !!title.downloads && maps.some((m) => m.bytes) && !(pc && pc.none);
   grid.classList.toggle('hidden', !shows);
   if (!shows) return;
   const name = (title && title.name) || TITLES[of];
@@ -263,7 +280,7 @@ function showSoloMaps(v: View, of: string, pc: OnPC | null, free: boolean): void
       if (tile instanceof HTMLButtonElement) {
         tile.type = 'button';
         // A tile that is off takes a click too, and does nothing, as the view's main button (controls.ts: setButton).
-        tile.onclick = () => !isOff(tile) && openLauncher(false, of, m.name);
+        tile.onclick = () => !isOff(tile) && openLauncher(false, of, m.name, true);
       }
       grid.append(tile);
     });

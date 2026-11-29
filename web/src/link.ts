@@ -21,6 +21,11 @@ export interface LauncherAsk {
    */
   of?: string;
   map?: string;
+  /**
+   * The link of a Download button, which says the size: the launcher downloads what the PC lacks of the game, for
+   * the player's room or for the map named. It downloads for no other link.
+   */
+  get?: boolean;
 }
 
 /**
@@ -33,6 +38,7 @@ export function launcherLink(a: LauncherAsk): string {
   const name = encodeURIComponent(a.name || '').replace(/[!'()*~]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
   const game = (a.of && a.of !== 't6' ? '&of=' + encodeURIComponent(a.of) : '') +
     (a.map ? '&map=' + encodeURIComponent(a.map) : '');
-  const asks = a.solo ? 'solo=1&name=' + name + game + (a.key ? '&key=' + a.key : '') : 'key=' + a.key + game;
+  const asks = a.solo ? 'solo=1&name=' + name + game + (a.key ? '&key=' + a.key : '')
+    : 'key=' + a.key + game + (a.get ? '&get=1' : '');
   return 'zombies-launcher://' + a.host + '/play?' + asks + (a.tls ? '' : '&tls=0');
 }

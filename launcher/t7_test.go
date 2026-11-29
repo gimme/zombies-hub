@@ -124,34 +124,40 @@ func TestLinkOf(t *testing.T) {
 	}
 	home := t.TempDir()
 	first, _ := parseLink("zombies-launcher://host/play?key=0123456789abcdef")
-	if of, mapName, noted := pressed(home, first, true); of != "" || mapName != "" || noted {
-		t.Errorf("with no note: %q, %q, %v", of, mapName, noted)
+	if p, noted := pressed(home, first, true); p != (notedPress{}) || noted {
+		t.Errorf("with no note: %+v, %v", p, noted)
 	}
 	notePress(home, l)
-	if of, mapName, noted := pressed(home, first, true); of != "t7" || mapName != "zm_tomb" || !noted {
-		t.Errorf("the note of a press: %q, %q, %v", of, mapName, noted)
+	if p, noted := pressed(home, first, true); p != (notedPress{of: "t7", mapName: "zm_tomb"}) || !noted {
+		t.Errorf("the note of a press: %+v, %v", p, noted)
 	}
-	// the other kind of link: one that has the PC made ready, as the lobby's Play local asks for a title, and a map of it
-	ready, err := parseLink("zombies-launcher://host/play?key=0123456789abcdef&of=t7&map=zm_factory")
-	if err != nil || ready.of != "t7" || ready.mapName != "zm_factory" || ready.solo || ready.id() != first.id() {
+	// the other kind of link: one that has the PC made ready, as the lobby's Play local asks for a title, and a map of
+	// it, here with its Download
+	ready, err := parseLink("zombies-launcher://host/play?key=0123456789abcdef&of=t7&map=zm_factory&get=1")
+	if err != nil || ready.of != "t7" || ready.mapName != "zm_factory" || ready.solo || !ready.get || ready.id() != first.id() {
 		t.Fatalf("a link that asks for Black Ops III, with a map: %+v, %v", ready, err)
 	}
-	if of, mapName, noted := pressed(home, first, false); of != "" || mapName != "" || noted {
-		t.Errorf("of the presses that launch nothing, with a note of the other kind alone: %q, %q, %v", of, mapName, noted)
+	if p, noted := pressed(home, first, false); p != (notedPress{}) || noted {
+		t.Errorf("of the presses that launch nothing, with a note of the other kind alone: %+v, %v", p, noted)
 	}
-	if of, mapName, noted := pressed(home, ready, false); of != "t7" || mapName != "zm_factory" || noted {
-		t.Errorf("with no note, the link's own: %q, %q, %v", of, mapName, noted)
+	if p, noted := pressed(home, ready, false); p != (notedPress{"t7", "zm_factory", true}) || noted {
+		t.Errorf("with no note, the link's own: %+v, %v", p, noted)
 	}
 	notePress(home, ready)
-	if of, mapName, noted := pressed(home, first, false); of != "t7" || mapName != "zm_factory" || !noted {
-		t.Errorf("the note of a press that launches nothing: %q, %q, %v", of, mapName, noted)
+	if p, noted := pressed(home, first, false); p != (notedPress{"t7", "zm_factory", true}) || !noted {
+		t.Errorf("the note of a press that launches nothing: %+v, %v", p, noted)
 	}
-	if of, mapName, _ := pressed(home, first, true); of != "t7" || mapName != "zm_tomb" {
-		t.Errorf("the note of the press that launched, after a press that did not: %q, %q", of, mapName)
+	if p, _ := pressed(home, first, true); p != (notedPress{of: "t7", mapName: "zm_tomb"}) {
+		t.Errorf("the note of the press that launched, after a press that did not: %+v", p)
+	}
+	// a press of the same kind with no Download: its note says so
+	notePress(home, first)
+	if p, noted := pressed(home, first, false); p != (notedPress{}) || !noted {
+		t.Errorf("the note of a press that was no Download: %+v, %v", p, noted)
 	}
 	os.WriteFile(pressNote(home, first, true), []byte("t7\n../x\n"), 0o644)
-	if of, mapName, noted := pressed(home, first, true); of != "" || mapName != "" || noted {
-		t.Errorf("a note that is none: %q, %q, %v", of, mapName, noted)
+	if p, noted := pressed(home, first, true); p != (notedPress{}) || noted {
+		t.Errorf("a note that is none: %+v, %v", p, noted)
 	}
 }
 
@@ -362,8 +368,8 @@ func TestBoiiiDownloadsByMap(t *testing.T) {
 		return tl
 	}
 	// the first run says which maps the folder has: the room's, and no other
-	tl := newT7Launcher(t, "\n")
-	if code := tl.runUntilSaid(t, l, l.link(), "zone/zm_factory.ff"); code != 0 || len(tl.started) != 1 {
+	tl := newT7Launcher(t, "")
+	if code := tl.runUntilSaid(t, l, l.download(), "zone/zm_factory.ff"); code != 0 || len(tl.started) != 1 {
 		t.Fatalf("a PC without the game: %d, started %+v\n%s", code, tl.started, tl.out)
 	}
 	dir := filepath.Join(tl.home, "t7")
@@ -397,7 +403,7 @@ func TestBoiiiDownloadsByMap(t *testing.T) {
 	l.mu.Unlock()
 	next := run("")
 	next.home, next.boiii = tl.home, tl.boiii
-	if code := next.run(context.Background(), []string{l.link()}); code != 0 || len(next.started) != 1 {
+	if code := next.run(context.Background(), []string{l.download()}); code != 0 || len(next.started) != 1 {
 		t.Fatalf("the next room's map: %d, started %+v\n%s", code, next.started, next.out)
 	}
 	got = nil
@@ -440,26 +446,14 @@ func TestBoiiiRoomsMapWaitsForAPress(t *testing.T) {
 		return play
 	}
 	l.play = room("zone/zm_factory.ff")
-	tl := newT7Launcher(t, "\n")
+	tl := newT7Launcher(t, "")
 	tl.stays = true
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
-	go func() { done <- tl.run(ctx, []string{l.link()}) }()
+	go func() { done <- tl.run(ctx, []string{l.download()}) }() // the room's Download
 	dir := filepath.Join(tl.home, "t7")
-	// runs counts the runs that got as far as the game files, and reports whether the last has seen to them
-	runs := func() (int, bool) {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		n := 0
-		for _, r := range l.reports {
-			if r.Doing == checking {
-				n++
-			}
-		}
-		last := len(l.reports) > 0 && l.reports[len(l.reports)-1].Doing == "" && !l.reports[len(l.reports)-1].Running
-		return n, last
-	}
-	eventually(t, "the run that the player's link started downloaded the room's map", func() bool {
+	runs := l.checks
+	eventually(t, "the run that the room's Download started downloaded the room's map", func() bool {
 		n, seen := runs()
 		return n == 1 && seen && l.said() == "zone/zm_factory.ff"
 	})
@@ -488,7 +482,7 @@ func TestBoiiiRoomsMapWaitsForAPress(t *testing.T) {
 	if l.said() != "zone/zm_factory.ff" || !ready {
 		t.Errorf("the launcher said that the folder has %q, and that the PC is ready: %v", l.said(), ready)
 	}
-	// the player presses Download
+	// the player presses Download again: its note says so, as the link's own
 	eventually(t, "the room's map was downloaded at the player's press", func() bool {
 		tl.press()
 		return isFile(filepath.Join(dir, "zone", "zm_tomb.ff")) && l.said() == "zone/zm_factory.ff,zone/zm_tomb.ff"
@@ -499,13 +493,13 @@ func TestBoiiiRoomsMapWaitsForAPress(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the launcher did not end as it was quit")
 	}
-	if !strings.Contains(tl.out.String(), "lack the room's map. The room's button downloads it.") {
+	if !strings.Contains(tl.out.String(), "lack the map. The page's Download button gets it.") {
 		t.Errorf("what the launcher said:\n%s", tl.out)
 	}
 }
 
-// The lobby's Play local starts Black Ops III at its menu, with nothing typed into it. With the map that the player
-// picked in the page, a PC whose game files are the launcher's gets that map's first.
+// The lobby's Play local starts Black Ops III at its menu, with nothing typed into it, from the game files that the
+// launcher downloaded at the Download of a map, which has the PC get the game with that map, and launches nothing.
 func TestBoiiiAlone(t *testing.T) {
 	l := newFakeServer(t)
 	l.t7 = map[string]string{"BlackOps3.exe": "the game", "zone/zm_common.ff": "what every map loads",
@@ -513,7 +507,11 @@ func TestBoiiiAlone(t *testing.T) {
 	l.packs = map[string]string{"zone/zm_factory.ff": "zm_factory", "zone/zm_tomb.ff": "zm_tomb", "zone/zm_tomb.xpak": "zm_tomb"}
 	l.play = launcherapi.Play{Player: "Ann", Titles: map[string]launcherapi.Title{
 		launcherapi.T7: {Zones: t7Zones, Downloads: true}}}
-	tl := newT7Launcher(t, "\n")
+	tl := newT7Launcher(t, "")
+	if code := tl.run(context.Background(), []string{l.link() + "&of=t7&map=zm_tomb&get=1"}); code != 0 || len(tl.started) != 0 {
+		t.Fatalf("the Download of a map: %d, started %+v\n%s", code, tl.started, tl.out)
+	}
+	tl.again("")
 	link := l.link() + "&solo=1&name=Ann&of=t7&map=zm_tomb"
 	// the launcher says that the folder has the map that the player picked, and no other
 	if code := tl.runUntilSaid(t, l, link, "zone/zm_tomb.ff"); code != 0 || len(tl.started) != 1 ||
@@ -568,9 +566,10 @@ func TestBoiiiAlone(t *testing.T) {
 }
 
 // The lobby's Play local has the PC made ready for a title, for a player who is in no room. For Black Ops III, a PC
-// without the game downloads what every map needs, which has the map that the game comes with, and starts nothing. A
-// map that the player then asks for by its name is downloaded alone, and still nothing starts. The launcher says that
-// the folder is none of the player's own.
+// without the game downloads nothing at Connect: the launcher says that the PC has none. At Play local's Download, it
+// downloads what every map needs, which has the map that the game comes with, and starts nothing. A map that the
+// player then downloads by its name comes alone, and still nothing starts. The launcher says that the folder is none
+// of the player's own.
 func TestBoiiiReadyWithNoRoom(t *testing.T) {
 	l := newFakeServer(t)
 	l.t7 = map[string]string{"BlackOps3.exe": "the game", "zone/zm_common.ff": "what every map loads",
@@ -580,11 +579,27 @@ func TestBoiiiReadyWithNoRoom(t *testing.T) {
 	l.packs = map[string]string{"zone/zm_factory.ff": "zm_factory", "zone/zm_tomb.ff": "zm_tomb", "zone/zm_tomb.xpak": "zm_tomb"}
 	l.play = launcherapi.Play{Player: "Ann", Titles: map[string]launcherapi.Title{launcherapi.T7: {
 		Zones: []string{"zone/zm_factory.ff", "zone/zm_tomb.ff", "zone/zm_zod.ff"}, Downloads: true}}}
-	tl := newT7Launcher(t, "\n")
+	tl := newT7Launcher(t, "")
 	tl.stays = true
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	go func() { done <- tl.run(ctx, []string{l.link() + "&of=t7"}) }()
+	eventually(t, "the launcher said that the PC has no copy of Black Ops III, and that it saw to what it can", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		n := len(l.nones)
+		return n > 0 && l.nones[n-1] && l.ready[n-1] && l.ofs[n-1] == launcherapi.T7
+	})
+	if isFile(filepath.Join(tl.home, "t7", "BlackOps3.exe")) {
+		t.Fatal("Connect downloaded the game")
+	}
+	// Play local's Download
+	download, err := parseLink(l.link() + "&of=t7&get=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notePress(tl.home, download)
+	tl.press()
 	// said is what the launcher last told the server: the title it is at, that the PC is ready, and of the folder
 	said := func() (of string, ready bool, has string, own bool) {
 		l.mu.Lock()
@@ -602,8 +617,8 @@ func TestBoiiiReadyWithNoRoom(t *testing.T) {
 	if _, _, _, own := said(); own || isFile(filepath.Join(dir, "zone", "zm_factory.ff")) || isFile(filepath.Join(dir, "zone", "zm_tomb.ff")) {
 		t.Errorf("the launcher's own folder: said to be the player's own %v, or it has a map that no one asked for\n%s", own, tl.out)
 	}
-	// the map that the player asks for in the page: the press's note names it
-	ask, err := parseLink(l.link() + "&of=t7&map=zm_tomb")
+	// the map that the player downloads in the page: the press's note names it
+	ask, err := parseLink(l.link() + "&of=t7&map=zm_tomb&get=1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -869,7 +884,12 @@ func TestBoiiiGetsAPickedMapBesideTheGame(t *testing.T) {
 	l.packs = map[string]string{"zone/zm_factory.ff": "zm_factory", "zone/zm_tomb.ff": "zm_tomb", "zone/zm_tomb.xpak": "zm_tomb"}
 	l.play = launcherapi.Play{Player: "Ann", Titles: map[string]launcherapi.Title{
 		launcherapi.T7: {Zones: t7Zones, Downloads: true}}}
-	tl := newT7Launcher(t, "\n")
+	tl := newT7Launcher(t, "")
+	// the game, with the map that the player downloaded in the page
+	if code := tl.run(context.Background(), []string{l.link() + "&of=t7&map=zm_tomb&get=1"}); code != 0 {
+		t.Fatalf("the Download of a map: %d\n%s", code, tl.out)
+	}
+	tl.again("")
 	tl.stays = true
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
@@ -879,8 +899,19 @@ func TestBoiiiGetsAPickedMapBesideTheGame(t *testing.T) {
 	if isFile(filepath.Join(dir, "zone", "zm_factory.ff")) {
 		t.Fatal("the folder has a map that the player did not pick")
 	}
-	// the page asks for the map with a link that launches nothing, whose note names it
-	other, err := parseLink(l.link() + "&of=t7&map=zm_factory")
+	// a press that names the map, and is no Download, downloads nothing
+	named, err := parseLink(l.link() + "&of=t7&map=zm_factory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notePress(tl.home, named)
+	tl.press()
+	time.Sleep(100 * time.Millisecond)
+	if isFile(filepath.Join(dir, "zone", "zm_factory.ff")) {
+		t.Fatal("a press that was no Download downloaded the map")
+	}
+	// the page asks for the map with its Download, which launches nothing, and whose note names it
+	other, err := parseLink(l.link() + "&of=t7&map=zm_factory&get=1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -900,6 +931,36 @@ func TestBoiiiGetsAPickedMapBesideTheGame(t *testing.T) {
 	}
 	if read(t, filepath.Join(dir, "zone", "zm_factory.ff")) != "The Giant" {
 		t.Error("the map that was downloaded is not the server's")
+	}
+}
+
+// Launch game on a PC with no copy of the game launches nothing, and downloads nothing: the launcher tells the server
+// that the PC has none, and the page offers the game's download.
+func TestLaunchWithNoGame(t *testing.T) {
+	l := newFakeServer(t)
+	l.t7 = map[string]string{"BlackOps3.exe": "the game", "zone/zm_common.ff": "what every map loads"}
+	l.play = launcherapi.Play{Player: "Ann", Titles: map[string]launcherapi.Title{
+		launcherapi.T7: {Zones: t7Zones, Downloads: true}}}
+	tl := newT7Launcher(t, "")
+	tl.stays = true
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() { done <- tl.run(ctx, []string{l.link() + "&solo=1&name=Ann&of=t7"}) }()
+	eventually(t, "the launcher said that the PC has no copy of the game, and that it saw to what it can", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		n := len(l.nones)
+		return n > 0 && l.nones[n-1] && l.ready[n-1] && l.ofs[n-1] == launcherapi.T7
+	})
+	time.Sleep(50 * time.Millisecond)
+	if tl.game(0) != nil || isFile(filepath.Join(tl.home, "t7", "BlackOps3.exe")) {
+		t.Errorf("a game started, or the launcher downloaded the game\n%s", tl.out)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the launcher did not end as it was quit")
 	}
 }
 

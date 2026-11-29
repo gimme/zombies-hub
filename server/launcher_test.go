@@ -835,8 +835,16 @@ func TestLauncherTitles(t *testing.T) {
 		t.Errorf("the view of a player whose launcher starts their own copy: %+v", v.You)
 	}
 	asked("/launcher/play?of=t7&ready=1&own=1", fits) // of no folder
-	if v := l.viewOf(a); v.You.LauncherOwn || v.You.LauncherFolder {
+	if v := l.viewOf(a); v.You.LauncherOwn || v.You.LauncherFolder || v.You.LauncherNone {
 		t.Errorf("the view of a player whose launcher has said nothing of the folder: %+v", v.You)
+	}
+	// the launcher found no copy of the game on the PC: the player lacks the room's map, and the page offers the game
+	asked("/launcher/play?of=t7&ready=1&none=1", fits)
+	if v := l.viewOf(a); !v.You.LauncherNone || v.You.LauncherFolder || !v.You.LauncherReady || !v.Room.Members[0].Missing {
+		t.Errorf("the room of a player whose PC has no copy of the game: %+v, %+v", v.Room.Members[0], v.You)
+	}
+	if err := l.setReady(l.playerOf(a), true); err == nil {
+		t.Error("a player whose PC has no copy of the game is ready")
 	}
 	asked("/launcher/play?of=t7&ready=1&has=zone/zm_factory.ff,zone/zm_tomb.ff", fits)
 	// the launcher says that it started the player's game, which runs: of the room's title, and of another, and that

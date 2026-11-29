@@ -50,6 +50,7 @@ type fakeServer struct {
 	ready    []bool   // what each call for what to play said of the PC: it has what the game needs
 	has      []string // which zones each such call said the game folder has; "-" for a call that said nothing of it
 	owns     []bool   // whether each such call said that the game folder is the player's own copy
+	nones    []bool   // whether each such call said that the PC has no copy of the game
 	versions []string // the launcher's version, as each call sent it
 	refuse   int      // the status that every call gets instead of its answer, where it is not 0
 }
@@ -132,6 +133,7 @@ func (l *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		l.ofs = append(l.ofs, r.URL.Query().Get("of"))
 		l.games = append(l.games, r.URL.Query().Get("game") == "1")
 		l.owns = append(l.owns, r.URL.Query().Get("own") == "1")
+		l.nones = append(l.nones, r.URL.Query().Get("none") == "1")
 		if has, ok := r.URL.Query()["has"]; ok {
 			l.has = append(l.has, has[0])
 		} else {
@@ -339,6 +341,7 @@ func newTestLauncher(t *testing.T, answers string) *testLauncher {
 		},
 		pressed: tl.button,
 		solos:   tl.solo,
+		chosen:  make(chan struct{}, 1),
 		hide:    func() { tl.hidden = true },
 		rerun: func(exe, link string) error {
 			tl.reran = append(tl.reran, exe+" "+link)
@@ -566,7 +569,7 @@ func TestPlay(t *testing.T) {
 	l.play = launcherapi.Play{Player: "Ann", Downloads: true, Room: "ABCD",
 		Game: &launcherapi.Game{Port: 4000, Password: "1a2b3c4d", Name: "Ann 2"}}
 	tl := newTestLauncher(t, "\n")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 {
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 {
 		t.Fatalf("the run: %d\n%s", code, tl.out)
 	}
 	base := l.srv.URL
@@ -680,7 +683,7 @@ func TestDownloadGoesOnPastItsWindow(t *testing.T) {
 	window := held{make(chan struct{})}
 	tl.status = window
 	done := make(chan int)
-	go func() { done <- tl.run(context.Background(), []string{l.link()}) }()
+	go func() { done <- tl.run(context.Background(), []string{l.download()}) }()
 	dir := filepath.Join(tl.home, "t6")
 	have := func() bool {
 		for path := range t6Files {
@@ -882,7 +885,7 @@ func TestSyncResumes(t *testing.T) {
 	// each answer ends after 400 kB: three tries bring the file's 1.1 MB
 	l.cut[path] = 400 << 10
 	tl := newTestLauncher(t, "\n")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 {
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 {
 		t.Fatalf("the run: %d\n%s", code, tl.out)
 	}
 	dir := filepath.Join(tl.home, "t6")
@@ -913,7 +916,7 @@ func TestSyncResumes(t *testing.T) {
 	l.mu.Unlock()
 	write(t, filepath.Join(dir, filepath.FromSlash(path)+launcherapi.PartSuffix), big[:1000])
 	write(t, filepath.Join(dir, launcherapi.StateFile), `{"files": {}, "parts": {"`+path+`": "`+hashOf(big)+`"}}`)
-	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || !strings.Contains(tl.out.String(), "Downloading "+path+" failed") {
+	if code := tl.run(context.Background(), []string{l.download()}); code == 0 || !strings.Contains(tl.out.String(), "Downloading "+path+" failed") {
 		t.Fatalf("a download that brings nothing: %d\n%s", code, tl.out)
 	}
 	l.mu.Lock()
@@ -925,7 +928,7 @@ func TestSyncResumes(t *testing.T) {
 	}
 	l.calls()
 	tl.again("")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 {
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 {
 		t.Fatalf("the next run: %d\n%s", code, tl.out)
 	}
 	if got := read(t, filepath.Join(dir, filepath.FromSlash(path))); got != big {
@@ -939,7 +942,7 @@ func TestSyncResumes(t *testing.T) {
 	dir = filepath.Join(tl.home, "t6")
 	write(t, filepath.Join(dir, filepath.FromSlash(path)+launcherapi.PartSuffix), "another file's start")
 	write(t, filepath.Join(dir, launcherapi.StateFile), `{"files": {}, "parts": {"`+path+`": "`+hashOf("another file")+`"}}`)
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 {
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 {
 		t.Fatalf("the run: %d\n%s", code, tl.out)
 	}
 	if got := read(t, filepath.Join(dir, filepath.FromSlash(path))); got != big {
@@ -954,7 +957,7 @@ func TestSyncTakesOnlyTheListsFiles(t *testing.T) {
 	l.files = map[string]string{"binkw32.dll": "bink", "zone/all/patch_zm.ff": "the patch"}
 	l.listed["zone/all/patch_zm.ff"] = "another patch"
 	tl := newTestLauncher(t, "\n")
-	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || !strings.Contains(tl.out.String(), "doesn't match the server's list") {
+	if code := tl.run(context.Background(), []string{l.download()}); code == 0 || !strings.Contains(tl.out.String(), "doesn't match the server's list") {
 		t.Fatalf("a file that isn't the list's: %d\n%s", code, tl.out)
 	}
 	dir := filepath.Join(tl.home, "t6")
@@ -982,7 +985,7 @@ func TestSyncTakesOnlyTheListsFiles(t *testing.T) {
 		l.listed, l.extra = map[string]string{}, []launcherapi.File{f}
 		l.mu.Unlock()
 		tl := newTestLauncher(t, "\n")
-		if code := tl.run(context.Background(), []string{l.link()}); code == 0 || !strings.Contains(tl.out.String(), "launcher won't") {
+		if code := tl.run(context.Background(), []string{l.download()}); code == 0 || !strings.Contains(tl.out.String(), "launcher won't") {
 			t.Errorf("a list with %+v: %d\n%s", f, code, tl.out)
 		}
 		if isFile(filepath.Join(tl.home, "outside.dll")) || isFile(filepath.Join(filepath.Dir(tl.home), "outside.dll")) ||
@@ -992,8 +995,8 @@ func TestSyncTakesOnlyTheListsFiles(t *testing.T) {
 	}
 }
 
-// The game files, on a PC without the game: the player's own copy where they say one, or another folder for the
-// server's; with no server's to have, the launcher asks for the player's.
+// The game files: the player's own copy, where the config names one, which the launcher only reads; else the server's,
+// downloaded at the page's Download into the launcher's folder, or the folder that the config names for them.
 func TestGameFilesFolder(t *testing.T) {
 	l := newFakeServer(t)
 	l.files = map[string]string{"binkw32.dll": "bink", "zone/all/patch_zm.ff": "the patch", "zone/all/zm_tomb.ff": "Origins"}
@@ -1002,33 +1005,31 @@ func TestGameFilesFolder(t *testing.T) {
 	own := filepath.Join(t.TempDir(), "Black Ops II")
 	write(t, filepath.Join(own, "zone", "all", "patch_zm.ff"), "the patch")
 	write(t, filepath.Join(own, "binkw32.dll"), "bink")
-	// their own copy, typed at the question, in quotes as Explorer copies a path: kept, and read only
-	tl := newTestLauncher(t, "\""+own+"\"\n")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-		!strings.Contains(tl.started[0].line, `t6zm "`+own+`" -lan`) {
-		t.Fatalf("the player's own copy, typed: %d, %+v\n%s", code, tl.started, tl.out)
+	// their own copy: read only, also at a Download for the room's map, which it has
+	tl := newTestLauncher(t, "")
+	tl.change(func(c *config) { c.T6 = own })
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 || len(tl.started) != 1 ||
+		!strings.Contains(tl.started[0].line, `t6zm "`+own+`" -lan`) ||
+		!strings.Contains(tl.out.String(), "Your copy lacks files the server's has (zm_tomb.ff)") {
+		t.Fatalf("the player's own copy: %d, %+v\n%s", code, tl.started, tl.out)
 	}
 	if isFile(filepath.Join(own, "zone", "all", "zm_tomb.ff")) || isFile(filepath.Join(own, launcherapi.StateFile)) ||
 		isFile(filepath.Join(tl.home, "t6", "binkw32.dll")) {
 		t.Error("the launcher wrote to the player's own copy, or downloaded another")
 	}
-	tl.again("")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-		!strings.Contains(tl.out.String(), "Your copy lacks files the server's has (zm_tomb.ff)") {
-		t.Errorf("the next run, with the copy kept: %d, %+v\n%s", code, tl.started, tl.out)
-	}
 	// "none" for their copy: the server's files, whatever the PC has
 	tl.change(func(c *config) { c.T6 = "none" })
 	tl.copies = func(*title) []string { return []string{own} }
-	tl.again("\n")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
+	tl.again("")
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 || len(tl.started) != 1 ||
 		!strings.Contains(tl.started[0].line, `t6zm "`+filepath.Join(tl.home, "t6")+`" -lan`) {
 		t.Errorf("with no copy of their own to use: %d, %+v\n%s", code, tl.started, tl.out)
 	}
-	// another folder for the server's files
+	// another folder for the server's files, as the config names it
 	other := filepath.Join(t.TempDir(), "Games", "Zombies")
-	tl = newTestLauncher(t, ""+other+"\n")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
+	tl = newTestLauncher(t, "")
+	tl.change(func(c *config) { c.T6Files = other })
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 || len(tl.started) != 1 ||
 		!strings.Contains(tl.started[0].line, `t6zm "`+other+`" -lan`) || read(t, filepath.Join(other, "binkw32.dll")) != "bink" {
 		t.Fatalf("another folder for the files: %d, %+v\n%s", code, tl.started, tl.out)
 	}
@@ -1037,79 +1038,18 @@ func TestGameFilesFolder(t *testing.T) {
 		strings.Contains(tl.out.String(), "Downloading") {
 		t.Errorf("the next run, with the folder kept: %d, %+v\n%s", code, tl.started, tl.out)
 	}
-	tl = newTestLauncher(t, "Games\n")
-	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 {
-		t.Errorf("a folder that is no full path: %d\n%s", code, tl.out)
-	}
-	// a server that sends no game files: the folder the launcher downloaded stays good; a PC with none is asked for one
+	// a server that sends no game files: the folder the launcher downloaded stays good; a PC with none has nothing
 	l.mu.Lock()
 	l.play.Downloads = false
 	l.mu.Unlock()
-	tl = newTestLauncher(t, ""+other+"\n")
-	tl.change(func(c *config) { c.T6Files = other })
+	tl.again("")
 	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || !strings.Contains(tl.started[0].line, `t6zm "`+other+`" -lan`) {
 		t.Errorf("the files downloaded earlier, with a server that sends none now: %d, %+v\n%s", code, tl.started, tl.out)
 	}
-	tl = newTestLauncher(t, ""+own+"\n")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || !strings.Contains(tl.started[0].line, `t6zm "`+own+`" -lan`) {
-		t.Errorf("a copy typed, with a server that sends no files: %d, %+v\n%s", code, tl.started, tl.out)
-	}
-	for _, answers := range []string{"y\n\n", "y\n" + filepath.Join(own, "zone") + "\n"} {
-		tl = newTestLauncher(t, answers)
-		if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 ||
-			!strings.Contains(tl.out.String(), "Couldn't find Black Ops II on this PC") {
-			t.Errorf("no copy, and no files from the server, answered %q: %d\n%s", answers, code, tl.out)
-		}
-	}
-}
-
-// A launcher with no window, in a build without task dialogs (a developer's), asks yes-or-no questions before its
-// first download: whether the game is on the PC, for its folder; else whether to download the game files. It asks for
-// no folder to be typed.
-func TestGameFilesWithoutAWindow(t *testing.T) {
-	l := newFakeServer(t)
-	l.files = map[string]string{"binkw32.dll": "bink", "zone/all/patch_zm.ff": "the patch"}
-	l.play = launcherapi.Play{Player: "Ann", Downloads: true, Room: "ABCD",
-		Game: &launcherapi.Game{Port: 4000, Password: "pw", Name: "Ann"}}
-	tl := newTestLauncher(t, "")
-	d := answer(tl, false)
-	d.confirms = []bool{false, false}
-	files := filepath.Join(tl.home, "t6")
-	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 || len(d.asked) != 2 ||
-		!strings.Contains(d.asked[0], "Yes: choose its folder.") ||
-		!strings.Contains(d.asked[1], "Download the game files (") || !strings.Contains(d.asked[1], files) ||
-		len(d.titles) != 0 || isFile(filepath.Join(files, "binkw32.dll")) || !strings.Contains(tl.out.String(), "Nothing was downloaded.") {
-		t.Fatalf("answered No, No: %d, started %+v, asked %q\n%s", code, tl.started, d.asked, tl.out)
-	}
-	d.confirms = []bool{false, true}
-	tl.again("")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 || len(d.asked) != 4 ||
-		!strings.Contains(tl.started[0].line, `t6zm "`+files+`" -lan`) || read(t, filepath.Join(files, "binkw32.dll")) != "bink" {
-		t.Fatalf("answered No, Yes: %d, started %+v, asked %q\n%s", code, tl.started, d.asked, tl.out)
-	}
-	tl.again("")
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 || len(d.asked) != 4 {
-		t.Errorf("the next run, with the files downloaded: %d, started %+v, asked %q\n%s", code, tl.started, d.asked, tl.out)
-	}
-	// a server that sends no game files, and a PC with none: the one question is for the game's folder
-	l.mu.Lock()
-	l.play.Downloads = false
-	l.mu.Unlock()
-	own := filepath.Join(t.TempDir(), "Black Ops II")
-	write(t, filepath.Join(own, "zone", "all", "patch_zm.ff"), "the patch")
-	write(t, filepath.Join(own, "binkw32.dll"), "bink")
 	tl = newTestLauncher(t, "")
-	d = answer(tl, false)
-	d.confirms = []bool{false}
-	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 || len(d.asked) != 1 ||
-		strings.Contains(tl.out.String(), "type its folder") || !strings.Contains(tl.out.String(), "Couldn't find Black Ops II on this PC") {
-		t.Errorf("no copy, no files from the server, and answered No: %d, asked %q\n%s", code, d.asked, tl.out)
-	}
-	tl.again("")
-	d.confirms, d.picks = []bool{true}, []string{own}
-	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
-		!strings.Contains(tl.started[0].line, `t6zm "`+own+`" -lan`) {
-		t.Errorf("no copy, no files from the server, and the game's folder chosen: %d, started %+v\n%s", code, tl.started, tl.out)
+	if code := tl.run(context.Background(), []string{l.download()}); code == 0 || len(tl.started) != 0 ||
+		!strings.Contains(tl.out.String(), "Couldn't find Black Ops II on this PC") {
+		t.Errorf("no copy, and no files from the server: %d\n%s", code, tl.out)
 	}
 }
 

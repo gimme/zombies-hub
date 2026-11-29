@@ -18,7 +18,9 @@ import (
 // link that launches a game asks to play alone (solo), under the player's name: the title of (Black Ops II when the
 // link names none), and a map of it to have first, if any. Such a link has no key when the page has no server: it was
 // the browser's copy of the page. The launcher then calls no server. Any other link has the PC made ready: for the
-// game of the player's room, or, while they are in no room, for the title of, with the map that it names.
+// game of the player's room, or, while they are in no room, for the title of, with the map that it names. A link of a
+// Download button of the page (get) has the launcher download what the PC lacks of the game for that: no other link
+// downloads game files (gameFiles).
 type link struct {
 	base    string // the address of the server's page: https://host[:port], or http:// for a server on plain HTTP
 	host    string // the server's host name, where the room's games are reached too
@@ -28,6 +30,7 @@ type link struct {
 	name    string
 	of      string // the id of the title that the link asks for, or ""
 	mapName string // the map of it that the launcher is to get, or ""
+	get     bool   // the player pressed a Download button
 }
 
 // offline reports whether the link has no server for the launcher to call: a link to play alone, from a page that
@@ -71,7 +74,7 @@ func parseLink(s string) (link, error) {
 	}
 	q := u.Query()
 	l := link{host: strings.ToLower(host), tls: q.Get("tls") != "0", key: q.Get("key"), solo: q.Get("solo") == "1",
-		name: q.Get("name"), of: q.Get("of"), mapName: q.Get("map")}
+		name: q.Get("name"), of: q.Get("of"), mapName: q.Get("map"), get: q.Get("get") == "1"}
 	if !linkKey.MatchString(l.key) && !(l.solo && l.key == "") || len(l.name) > 64 || !utf8.ValidString(l.name) ||
 		!linkWord.MatchString(l.of) || !linkWord.MatchString(l.mapName) {
 		return link{}, errLink
@@ -89,8 +92,9 @@ func parseLink(s string) (link, error) {
 // A player has one launcher on a server (single). When they press a button of the page while it runs, the launcher
 // that the press's link starts only signals the one that runs (press), and a signal carries nothing. So it first
 // leaves a note of what the link asks for, the title and the map, in the launcher's folder, for the launcher that
-// runs to read as the signal reaches it (pressed). The presses of the two kinds of link (link.solo) each have a
-// note: a press of one kind says nothing of what the last press of the other asked for.
+// runs to read as the signal reaches it (pressed). The note says whether the press was of a Download button (get) too.
+// The presses of the two kinds of link (link.solo) each have a note: a press of one kind says nothing of what the last
+// press of the other asked for.
 
 // pressNote is the file of the note for the launcher of a link's player on its server: of their last press that
 // asked to play alone (solo), or of their last press of the other kind.
@@ -103,23 +107,33 @@ func pressNote(home string, l link, solo bool) string {
 
 // notePress leaves the note of what the link l asks for.
 func notePress(home string, l link) {
-	os.WriteFile(pressNote(home, l, l.solo), []byte(l.of+"\n"+l.mapName+"\n"), 0o644)
+	get := ""
+	if l.get {
+		get = "get"
+	}
+	os.WriteFile(pressNote(home, l, l.solo), []byte(l.of+"\n"+l.mapName+"\n"+get+"\n"), 0o644)
+}
+
+// notedPress is what a press of the player's asked for: a title by its id, a map of it, and whether the press was of
+// a Download button.
+type notedPress struct {
+	of, mapName string
+	get         bool
 }
 
 // pressed returns what the player's last press asked for, for the launcher of l: of their presses that asked to play
-// alone (solo), or of the others. It is the title's id and the map, as the note has them. noted is false where there
-// is no note that reads as one: what pressed returns is then the link's own, where l is of that kind, and nothing
-// otherwise.
-func pressed(home string, l link, solo bool) (of, mapName string, noted bool) {
+// alone (solo), or of the others, as the note has it. noted is false where there is no note that reads as one: what
+// pressed returns is then the link's own, where l is of that kind, and nothing otherwise.
+func pressed(home string, l link, solo bool) (p notedPress, noted bool) {
 	data, err := os.ReadFile(pressNote(home, l, solo))
 	lines := strings.Split(string(data), "\n")
 	if err != nil || len(lines) < 2 || !linkWord.MatchString(lines[0]) || !linkWord.MatchString(lines[1]) {
 		if l.solo != solo {
-			return "", "", false
+			return notedPress{}, false
 		}
-		return l.of, l.mapName, false
+		return notedPress{l.of, l.mapName, l.get}, false
 	}
-	return lines[0], lines[1], true
+	return notedPress{lines[0], lines[1], len(lines) > 2 && lines[2] == "get"}, true
 }
 
 // nearby reports whether host is in the PC's own network: every address of its name is a private or link-local

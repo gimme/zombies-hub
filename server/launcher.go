@@ -393,6 +393,7 @@ func (h *web) serveLauncherPlay(w http.ResponseWriter, r *http.Request, of strin
 		has = strings.FieldsFunc(has[0], func(c rune) bool { return c == ',' })
 	}
 	own := copied && r.URL.Query().Get("own") == "1"
+	none := !copied && r.URL.Query().Get("none") == "1" // the PC has no copy of the game
 	limit := time.NewTimer(launcherHold)
 	defer limit.Stop()
 	l.mu.Lock()
@@ -409,7 +410,7 @@ func (h *web) serveLauncherPlay(w http.ResponseWriter, r *http.Request, of strin
 		p.launcher.game = game
 		l.change()
 	}
-	l.launcherHas(p, copied, has, own)
+	l.launcherHas(p, copied, has, own, none)
 	play := h.launcherAnswer(l.launcherPlay(p))
 	gone, unknown := false, false
 	if seen != "" && seen == play.Version {
@@ -553,10 +554,12 @@ type launcherReport struct {
 	// copied is set once the launcher has said which of the maps' zones the player's game folder has (launcherHas),
 	// and has are those zones. A room on a map in another zone shows the player as missing the map (pcLacks). own is
 	// set when the folder is the player's own copy of the game, which the launcher only reads: it downloads a map
-	// only into a folder of game files that it downloaded itself.
+	// only into a folder of game files that it downloaded itself. none is set instead when the launcher said that
+	// the PC has no copy of the game: the player lacks every map of it.
 	copied bool
 	has    []string
 	own    bool
+	none   bool
 }
 
 // launcherLate is how long after a launcher said that it stopped the server refuses the calls of its player's
@@ -699,14 +702,14 @@ func pcJoins(rg *roomGame) (password string, joins bool) {
 }
 
 // pcLacks reports whether p's game folder lacks the zone of their room's map, as their launcher says (launcherHas): a
-// copy of the game without the map's pack. The launcher gets the rest of what the PC lacks. pcLacks is false while
-// the launcher has said nothing of the folder of the room's title: it is not running, it is still getting the game
-// files, it is at another title, or it is a launcher from before it said. A player who joins by hand is not checked
-// either.
+// copy of the game without the map's pack, or no copy of the game at all. The launcher gets the rest of what the PC
+// lacks. pcLacks is false while the launcher has said nothing of the folder of the room's title: it is not running,
+// it is still getting the game files, it is at another title, or it is a launcher from before it said. A player who
+// joins by hand is not checked either.
 func (l *lobby) pcLacks(p *player) bool {
 	zone := pcZone(p.room.mapName)
-	return zone != "" && p.launcher.of == titleOf(p.room.mapName) && p.launcher.copied &&
-		!slices.Contains(p.launcher.has, zone)
+	return zone != "" && p.launcher.of == titleOf(p.room.mapName) &&
+		(p.launcher.none || p.launcher.copied && !slices.Contains(p.launcher.has, zone))
 }
 
 // pcShowMember adds what a PC room shows of its member m: their launcher's download of the game files, and whether
@@ -725,7 +728,7 @@ func (l *lobby) launcherAt(p *player, of string) {
 		return
 	}
 	if p.launcher.of != "" {
-		p.launcher.ready, p.launcher.copied, p.launcher.has, p.launcher.own = false, false, nil, false
+		p.launcher.ready, p.launcher.copied, p.launcher.has, p.launcher.own, p.launcher.none = false, false, nil, false, false
 	}
 	p.launcher.of = of
 	l.change()
@@ -805,13 +808,14 @@ func (l *lobby) launcherCalled(p *player, play, ready bool) {
 
 // launcherHas records which of the maps' zones p's launcher says the player's game folder has (launcherPlay: Zones),
 // and whether the folder is the player's own copy of the game (own). copied is false while the launcher has not found
-// the folder yet. A ready player whose folder now lacks the zone of their room's map is no longer ready, as when a
-// page removes a map's files (setFiles). The caller holds l.mu.
-func (l *lobby) launcherHas(p *player, copied bool, has []string, own bool) {
-	if copied == p.launcher.copied && slices.Equal(has, p.launcher.has) && own == p.launcher.own {
+// the folder yet, and none is set when it found that the PC has no copy of the game. A ready player whose folder now
+// lacks the zone of their room's map is no longer ready, as when a page removes a map's files (setFiles). The caller
+// holds l.mu.
+func (l *lobby) launcherHas(p *player, copied bool, has []string, own, none bool) {
+	if copied == p.launcher.copied && slices.Equal(has, p.launcher.has) && own == p.launcher.own && none == p.launcher.none {
 		return
 	}
-	p.launcher.copied, p.launcher.has, p.launcher.own = copied, has, own
+	p.launcher.copied, p.launcher.has, p.launcher.own, p.launcher.none = copied, has, own, none
 	if p.room != nil && p.ready && l.missing(p) {
 		p.ready = false
 		l.checkReady(p.room)
@@ -901,7 +905,7 @@ func (l *lobby) launcherQuit(p *player) {
 func (l *lobby) launcherGone(p *player) {
 	p.launcher.seen, p.launcher.ready, p.launcher.Failed, p.launcher.Doing = time.Time{}, false, "", ""
 	p.launcher.copied, p.launcher.has, p.launcher.quit, p.launcher.of = false, nil, false, ""
-	p.launcher.game, p.launcher.own = false, false
+	p.launcher.game, p.launcher.own, p.launcher.none = false, false, false
 	l.change()
 }
 
