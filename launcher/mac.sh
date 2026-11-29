@@ -60,8 +60,13 @@
 # Windows (launcher/boiii_mac.go). BOIII starts no game where Steam is not installed, so the launcher installs Steam
 # in the prefix itself, with Valve's installer, and never starts it. plutonium-mac-aio's own launch.sh removes Steam
 # from the prefix each time it starts (steam_clear), for Plutonium's own launcher: the launcher installs it again
-# before the next game of Black Ops III. Black Ops II, as the launcher starts it, plays with Steam there. Nothing of
-# this is the script's to do: the launcher updates itself, and this script does not.
+# before the next game of Black Ops III. Black Ops II, as the launcher starts it, plays with Steam there. That is the
+# launcher's to do, as it updates itself and this script does not.
+#
+# The game's videos are the script's: they play through a module of Wine's that plutonium-mac-aio's Wine is built
+# without, and the module has to be built from the same source as that Wine, so it goes with the commit below. setup
+# installs it beside the launcher and registers it in the prefix (get_videos). The launcher plays the videos where it
+# finds the module (launcher/mac.go: macVideos), and starts the game without them where it does not.
 #
 # link starts the launcher in the prefix with the settings that the game needs (wine_env, profile). Those are
 # plutonium-mac-aio's own, from its lib/env.sh and launch.sh at the commit below. Its launch.sh can't be used as it
@@ -93,6 +98,20 @@ name=zombies-launcher-mac.sh
 script_url=$latest/$name
 icon_url=$latest/zombies-launcher.png
 scheme=zombies-launcher
+# Wine's GStreamer module, for the videos (get_videos): the archive that launcher/mac-videos.sh builds for the commit
+# of plutonium-mac-aio above, in a release of its own (.github/workflows/mac-videos.yml), pinned by its checksum.
+# Another commit above needs another build of it. ZOMBIES_LAUNCHER_VIDEOS=<file> installs another archive instead,
+# such as one built on this Mac.
+videos_url=https://github.com/gimme/zombies-hub/releases/download/mac-videos-v1/wine-videos.tar.xz
+videos_sha=0000000000000000000000000000000000000000000000000000000000000000
+# The plugins of GStreamer's that the module uses for a game's video, of the many that plutonium-mac-aio's wrapper
+# has (gst_plugins): the elements that its decoders put together (dlls/winegstreamer/wg_transform.c, and wg_parser.c
+# for a whole file), with FFmpeg's decoders (libav). Those put the frames of an H.264 video in the order they are
+# shown in by themselves, from the video, as Windows' own decoder does. macOS's own decoder (applemedia's vtdec_hw)
+# orders them by the times that it is given with them. Black Ops III gives none, and its videos shook, with each
+# frame shown in the order that the video has it stored in.
+gst_plugins="coreelements typefindfunctions playback app videoparsersbad audioparsers libav videoconvertscale
+    videofilter deinterlace audioconvert audioresample"
 # Plutonium's updater (get_updater), where plutonium-mac-aio's manifest.txt has it. It has no checksum there either:
 # Plutonium changes the file as it updates it.
 updater_url=https://cdn.plutonium.pw/updater/plutonium.exe
@@ -113,8 +132,14 @@ aio_name=plutonium-mac-aio
 aio=$HOME/$aio_name
 engine=$aio/runner/engine
 prefix=$aio/prefix
+# GStreamer's libraries and plugins, as plutonium-mac-aio's wrapper has them.
+gst_lib=$aio/runner/Sikarugir.app/Contents/Frameworks/GStreamer.framework/Libraries
 app=$HOME/Applications/$app_name.app
 wine_log=$home/wine.log
+# Wine's GStreamer module, in the folders that Wine looks for a module in (get_videos), and the plugins of
+# GStreamer's that it may load (gst_plugins).
+videos=$home/wine
+plugins=$home/gstreamer
 # script is the copy of this script in the launcher's folder, which the app runs and a message names. self is the
 # file that runs now, or "" for a script that is no file: the text that "bash -c" was given, or a pipe's.
 script=$home/$name
@@ -195,7 +220,11 @@ ready() {
 wine_env() {
     export WINEPREFIX="$prefix"
     export WINESERVER="$engine/bin/wineserver"
-    export WINEDLLPATH="$engine/lib/wine/x86_64-windows:$engine/lib/wine/x86_64-unix"
+    # Wine looks for a module in its own folders first, then in each of these, and in the folder x86_64-windows of
+    # each, with the module's Mac half in x86_64-unix beside it (dlls/ntdll/unix/loader.c: find_builtin_dll). The last
+    # is where get_videos puts the module for the videos, which the launcher looks for there (launcher/mac.go:
+    # macVideos).
+    export WINEDLLPATH="$engine/lib/wine/x86_64-windows:$engine/lib/wine/x86_64-unix:$videos"
     export PATH="$engine/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     export WINEMSYNC=1
     export WINEDEBUG="${WINEDEBUG:--all}"
@@ -206,16 +235,13 @@ wine_env() {
     # MoltenVK, which Wine loads for each program, prints only its errors. It otherwise lists the GPU's features each
     # time, a hundred lines in wine.log.
     export MVK_CONFIG_LOG_LEVEL=1
-    # For the videos of Black Ops III. Wine decodes video with GStreamer, through a module that plutonium-mac-aio's
-    # Wine is built without, and that is to be added to it: the launcher looks for it in the folder of Wine's Mac
-    # libraries, which WINEDLLPATH above names (launcher/mac.go: macVideos). The module finds GStreamer's libraries
-    # and its plugins by these two variables, in the folders where plutonium-mac-aio's wrapper has them already. They
-    # are set from this version on, though no Wine has the module yet, so that adding it needs no other script: the
-    # script is the part that does not update itself. Both games started with them set, on an M3 Pro in November
-    # 2026. The folders that macOS looks in where the variable is not set stay, after the wrapper's.
-    gst=$aio/runner/Sikarugir.app/Contents/Frameworks/GStreamer.framework/Libraries
-    export DYLD_FALLBACK_LIBRARY_PATH="$gst:$HOME/lib:/usr/local/lib:/usr/lib"
-    export GST_PLUGIN_PATH="$gst/gstreamer-1.0"
+    # For the videos of Black Ops III, which Wine decodes with GStreamer, through the module that get_videos installs.
+    # The module finds GStreamer's libraries where plutonium-mac-aio's wrapper has them. The folders that macOS looks
+    # in where the variable is not set stay, after the wrapper's. GStreamer loads only the plugins of gst_plugins, and
+    # keeps its list of them beside them, not where another program's GStreamer keeps its own.
+    export DYLD_FALLBACK_LIBRARY_PATH="$gst_lib:$HOME/lib:/usr/local/lib:/usr/lib"
+    export GST_PLUGIN_SYSTEM_PATH="$plugins/plugins" GST_REGISTRY="$plugins/registry.bin"
+    unset GST_PLUGIN_PATH
     # The launcher is a Go program. To switch a busy thread to another task, Go suspends the thread and changes where
     # it runs on (SuspendThread, SetThreadContext). In this Wine that crashed the launcher seven seconds into a
     # download, in Go's scheduler ("unexpected signal during runtime execution"), with the thread that hashed the
@@ -366,6 +392,85 @@ get_updater() {
         return 1
     fi
     mv -f "$to.part" "$to"
+}
+
+# get_videos installs Wine's GStreamer module, for the videos of Black Ops III, and registers it in the prefix. The
+# folders have to be set. It is the archive of videos_url, which it checks by its checksum.
+#
+# The module goes into the launcher's folder, not into plutonium-mac-aio's: into x86_64-windows and x86_64-unix in
+# $videos, where Wine looks for it (wine_env). A program asks Windows for the module by its name, which Windows looks
+# for in the prefix's system32, and Wine has a copy of each of its own modules there: so does this one. Without it,
+# regsvr32 found the module nowhere (in the trial of November 2026). With it, Wine loads the module from $videos all
+# the same (dlls/ntdll/unix/loader.c: find_builtin_dll). regsvr32 then writes into the prefix's registry which
+# decoders the module has, and that is how the game's video finds the one for H.264.
+#
+# The launcher plays the videos where $videos has the module (launcher/mac.go: macVideos), so the folder is there
+# only once all of that is done. A Mac where something of it fails plays Black Ops III without its videos, as the
+# launcher starts it where there is no module. get_videos fails then, and setup goes on.
+get_videos() {
+    local from=${ZOMBIES_LAUNCHER_VIDEOS:-} sha=$videos_sha new=$videos.new
+    local dll=$prefix/drive_c/windows/system32/winegstreamer.dll
+    if [ -n "$from" ]; then
+        [ -f "$from" ] || die "there is no file $from"
+        sha=$(shasum -a 256 "$from" | cut -d ' ' -f 1)
+    fi
+    if ! gst_plugins; then
+        rm -rf "$videos"
+        return 1
+    fi
+    rm -rf "$new"
+    if [ "$(cat "$videos/.sha" 2> /dev/null || true)" = "$sha" ]; then
+        if cmp -s "$videos/x86_64-windows/winegstreamer.dll" "$dll"; then
+            return 0
+        fi
+        new=$videos # a prefix that has no copy of it: a new one, which plutonium-mac-aio's setup made since
+    else
+        mkdir -p "$new"
+        if [ -n "$from" ]; then
+            cp "$from" "$new/videos.tar.xz"
+            say "Wine's module for videos is the build $from"
+        else
+            say "downloading Wine's module for the videos of Black Ops III"
+            curl -fsSL --retry 2 --connect-timeout 20 -o "$new/videos.tar.xz" "$videos_url" || true
+        fi
+        if [ "$(shasum -a 256 "$new/videos.tar.xz" 2> /dev/null | cut -d ' ' -f 1)" != "$sha" ] ||
+            ! tar -xJf "$new/videos.tar.xz" -C "$new" 2> /dev/null ||
+            [ ! -f "$new/x86_64-windows/winegstreamer.dll" ] || [ ! -f "$new/x86_64-unix/winegstreamer.so" ]; then
+            rm -rf "$new"
+            return 1
+        fi
+        rm -f "$new/videos.tar.xz"
+        echo "$sha" > "$new/.sha"
+    fi
+    if ! cp "$new/x86_64-windows/winegstreamer.dll" "$dll" ||
+        ! (videos=$new && wine_env && "$wine" regsvr32 /s winegstreamer.dll < /dev/null > /dev/null 2>> "$wine_log"); then
+        rm -rf "$new" "$videos"
+        return 1
+    fi
+    if [ "$new" != "$videos" ]; then
+        rm -rf "$videos"
+        mv "$new" "$videos"
+    fi
+}
+
+# gst_plugins makes the folder of the plugins that GStreamer may load for Wine's module (wine_env): links to those of
+# gst_plugins in the wrapper's GStreamer. It fails where the wrapper has one of them not. GStreamer loads each new
+# plugin of the folder in the game's own process as the game starts, to list what each has, and keeps the list
+# (dlls/winegstreamer/unixlib.c: wg_init_gstreamer). The wrapper has 209. With all of them, the game's first start
+# took 1 minute 44, and the game reported an access violation in it.
+gst_plugins() {
+    local dir=$plugins/plugins new=$plugins/plugins.new name
+    rm -rf "$new"
+    mkdir -p "$new"
+    for name in $gst_plugins; do
+        if [ ! -f "$gst_lib/gstreamer-1.0/libgst$name.dylib" ]; then
+            rm -rf "$new"
+            return 1
+        fi
+        ln -s "$gst_lib/gstreamer-1.0/libgst$name.dylib" "$new/libgst$name.dylib"
+    done
+    rm -rf "$dir"
+    mv "$new" "$dir"
 }
 
 # keep_script puts this script into the launcher's folder, where the app runs it. The script is a file, or it is the
@@ -604,6 +709,8 @@ cmd_setup() {
     link_folder
     get_launcher
     get_updater || true # the launcher needs none: it is for plutonium-mac-aio's launch.sh
+    get_videos || say "note: Black Ops III plays without its videos on this Mac: Wine's module for them could not be" \
+        "installed. Run setup again to try once more."
     if [ -n "$own" ]; then
         set_folder "$own"
     elif ! t6_folder > /dev/null && has_t6 "$steam"; then
@@ -819,11 +926,12 @@ asking() {
 # config and log, and the game files that it downloaded, and the link to that folder in the prefix. plutonium-mac-aio
 # stays, with its Wine and with Plutonium, as Plutonium stays on Windows (update.go: uninstall). So does what the
 # launcher put in its prefix for Black Ops III: BOIII's data, as on Windows, and Steam, which plutonium-mac-aio's own
-# launch.sh removes when it next starts. A copy of a game elsewhere on the Mac stays too, and Rosetta, which is
-# macOS's own. uninstall asks first, in Terminal. For the app,
-# which asks in a dialog (make_app), "uninstall ask" prints the question and "uninstall yes" removes without it.
+# launch.sh removes when it next starts. The copy of Wine's module for videos in the prefix goes (get_videos), and
+# what regsvr32 wrote stays: it names a module that is no longer there, as before setup installed it. A copy of a
+# game elsewhere on the Mac stays too, and Rosetta, which is macOS's own. uninstall asks first, in Terminal. For the
+# app, which asks in a dialog (make_app), "uninstall ask" prints the question and "uninstall yes" removes without it.
 cmd_uninstall() {
-    local answer=${1:-} data
+    local answer=${1:-} data dll=$prefix/drive_c/windows/system32/winegstreamer.dll
     [ $# -le 1 ] || usage
     [ -f "$mark" ] || die "$home is not a folder that setup made"
     case "$answer" in
@@ -847,6 +955,9 @@ cmd_uninstall() {
     fi
     pkill -f "$app/Contents/MacOS/" 2> /dev/null || true
     "$lsregister" -u "$app" > /dev/null 2>&1 || true
+    if cmp -s "$videos/x86_64-windows/winegstreamer.dll" "$dll"; then
+        rm -f "$dll"
+    fi
     rm -rf "$app" "$home"
     if data=$(local_appdata) && [ -L "$data/$app_name" ]; then
         rm -f "$data/$app_name"

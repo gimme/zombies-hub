@@ -1,0 +1,45 @@
+launcher/mac-videos.sh applies this to Wine's source after plutonium-mac-aio's patches.
+
+It takes CrossOver's hack 26265 out of Wine's video decoders. On a Mac the hack has them offer no NV12, the first
+of their output formats, and so YV12 first. Black Ops III takes the first and reads it as NV12, which Windows' own
+H.264 decoder offers first. Its videos then played with the picture's top half purple and its bottom half green,
+split by a green line, and with four faint copies of the picture over it (on an M3 Pro, in November 2026). Without
+the hack the decoders offer what Wine's own do.
+
+--- a/dlls/winegstreamer/video_decoder.c
++++ b/dlls/winegstreamer/video_decoder.c
+@@ -581,17 +581,6 @@
+     return MFCreateVideoMediaTypeFromSubtype(decoder->input_types[index], (IMFVideoMediaType **)type);
+ }
+
+-/* CW HACK 26265 */
+-extern void CDECL wine_get_host_version( const char **sysname, const char **release );
+-
+-static BOOL is_macos(void)
+-{
+-    const char *sysname;
+-
+-    wine_get_host_version( &sysname, NULL );
+-    return !strcmp( sysname, "Darwin" );
+-}
+-
+ static HRESULT WINAPI transform_GetOutputAvailableType(IMFTransform *iface, DWORD id,
+         DWORD index, IMFMediaType **type)
+ {
+@@ -605,16 +594,6 @@
+     if (index >= decoder->output_type_count)
+         return MF_E_NO_MORE_TYPES;
+
+-    /* CW HACK 26265 */
+-    if (is_macos() && IsEqualGUID(decoder->output_types[index], &MFVideoFormat_NV12))
+-    {
+-        WARN("Skipping NV12 output format\n");
+-        index++;
+-
+-        if (index >= decoder->output_type_count)
+-            return MF_E_NO_MORE_TYPES;
+-    }
+-
+     return create_output_media_type(decoder, decoder->output_types[index], NULL, type);
+ }
+

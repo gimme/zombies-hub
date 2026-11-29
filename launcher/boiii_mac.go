@@ -26,8 +26,8 @@ import (
 //     the campaign of its beta, whose Steam files Plutonium's own launcher is said to quit over. The launcher looks
 //     before each start, and installs Steam again. Black Ops II started and joined a game with Steam there, in the
 //     Plutonium of November 2026: the launcher starts that game without Plutonium's launcher.
-//   - A video decoder for the game to find, and no video for it to play, while the Mac's Wine decodes none
-//     (macReady, mac.go: macVideos).
+//   - A video decoder for the game to find, and no video for it to play, where the Mac's Wine decodes none: where the
+//     script could not install Wine's module for video (macReady, mac.go: macVideos).
 //   - BOIII's console, which BOIII makes in Wine only when asked (boiiiLine).
 //   - A name that BOIII takes there (macName).
 //   - The game's port asked with Winsock's own calls, as Go makes no UDP socket in that Wine (winsockAsk).
@@ -158,7 +158,8 @@ func (la *launcher) macReady(dir string) error {
 		return fmt.Errorf("Black Ops III couldn't be started: its folder couldn't be made ready for a Mac (%v). "+
 			"If the game is open, close it and try again.", err)
 	case moved && !videos:
-		la.say("Black Ops III plays no videos on this Mac yet: the folder video of the game's folder is now video.off.")
+		la.say("Black Ops III plays no videos on this Mac: what Wine needs for them is not installed. Paste the line " +
+			"from the room's page into Terminal again to install it. The folder video of the game's folder is now video.off.")
 	case moved:
 		la.say("Black Ops III plays its videos on this Mac now: they are back in the folder video of the game's folder.")
 	}

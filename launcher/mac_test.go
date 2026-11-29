@@ -16,8 +16,8 @@ import (
 )
 
 // The Mac's script is of the version that the launcher needs at least, and gives the launcher its version. It names
-// the folders of Wine's libraries, where the launcher looks for the module that decodes video, and sets what that
-// module needs.
+// the folders that Wine looks for its modules in, where the launcher looks for the module that decodes video, and
+// sets what that module needs.
 func TestMacScript(t *testing.T) {
 	data, err := os.ReadFile("mac.sh")
 	if err != nil {
@@ -32,8 +32,9 @@ func TestMacScript(t *testing.T) {
 	}
 	for _, line := range []string{
 		"export " + macEnv + "=$mac_version",
-		"export " + macEngineEnv + `="$engine/lib/wine/x86_64-windows:$engine/lib/wine/x86_64-unix"`,
-		`export DYLD_FALLBACK_LIBRARY_PATH="$gst:$HOME/lib:/usr/local/lib:/usr/lib"`, `export GST_PLUGIN_PATH="$gst/gstreamer-1.0"`,
+		"export " + macEngineEnv + `="$engine/lib/wine/x86_64-windows:$engine/lib/wine/x86_64-unix:$videos"`,
+		`export DYLD_FALLBACK_LIBRARY_PATH="$gst_lib:$HOME/lib:/usr/local/lib:/usr/lib"`,
+		`export GST_PLUGIN_SYSTEM_PATH="$plugins/plugins" GST_REGISTRY="$plugins/registry.bin"`,
 	} {
 		if !bytes.Contains(data, []byte("\n    "+line+"\n")) {
 			t.Errorf("mac.sh has no line %q, which the launcher goes by", line)

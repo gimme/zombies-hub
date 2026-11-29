@@ -1,0 +1,79 @@
+# .github/workflows/mac-videos.yml - release Wine's GStreamer module for plutonium-mac-aio's Wine when a tag
+# mac-videos-v<N> is pushed.
+#
+# The launcher's script for a Mac (launcher/mac.sh) installs the module, for the videos of Black Ops III (get_videos
+# there), from the release of the tag that its videos_url names, and checks it by the checksum in videos_sha. The
+# module is built for the commit of plutonium-mac-aio that the script names (aio_commit), so a change of that commit
+# needs a new release, and then the script names its tag and checksum. The release is a tag of its own, and not the
+# launcher's: a module changes with that commit only, and the launcher's releases (launcher.yml) do not change it.
+#
+# The build job builds the module as launcher/mac-videos.sh does on a Mac, on one of GitHub's Macs with Apple
+# Silicon. It runs Wine's build tools for Intel with Rosetta, as on a player's Mac, and installs what the build needs
+# from Homebrew. The publish job publishes the release with the module's archive, wine-videos.tar.xz, and its
+# checksum in the release's notes. Only that job may write to the repository. A release that is there already is not
+# changed: the checksum that a script names stays the archive's.
+name: mac-videos
+on:
+  push:
+    tags: ['mac-videos-v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    outputs:
+      sha: ${{ steps.build.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ $TAG =~ ^mac-videos-v[1-9][0-9]{0,8}$ ]]; then
+            echo "::error::the tag is $TAG: a release of the module is tagged mac-videos-v<N>, with N a whole number above 0"
+            exit 1
+          fi
+      - run: |
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+          brew install mingw-w64 bison flex
+      - id: build
+        run: |
+          bash launcher/mac-videos.sh
+          echo "sha=$(shasum -a 256 build/mac-videos/wine-videos.tar.xz | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: |
+            build/mac-videos/obj/configure.log
+            build/mac-videos/obj/make.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: build/mac-videos/wine-videos.tar.xz
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: release
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG is released already, and a script may name its checksum: push a tag with a larger N"
+            exit 1
+          fi
+          [ "$(sha256sum release/wine-videos.tar.xz | cut -d ' ' -f 1)" = "$SHA" ] ||
+            { echo "::error::the archive is not the one that the build job built"; exit 1; }
+          gh release create "$TAG" release/wine-videos.tar.xz --verify-tag --latest=false \
+            --title "Wine video module for plutonium-mac-aio ($TAG)" \
+            --notes "Wine's GStreamer module for plutonium-mac-aio's Wine, which Zombies Launcher's script for a Mac installs so that Black Ops III plays its videos. For launcher/mac.sh: videos_url=https://github.com/$GH_REPO/releases/download/$TAG/wine-videos.tar.xz and videos_sha=$SHA."

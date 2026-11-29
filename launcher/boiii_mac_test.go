@@ -71,20 +71,25 @@ func TestMacName(t *testing.T) {
 	}
 }
 
-// The Mac's Wine decodes video when it has Wine's GStreamer module among its Mac libraries, which the script names.
+// The Mac's Wine decodes video when one of the folders that the script names has Wine's GStreamer module where Wine
+// looks for it: in the folder, as in Wine's own folders, or in its x86_64-unix, as the script installs it.
 func TestMacVideos(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the launcher reaches a Mac's files on Wine's drive Z, which a PC has not")
 	}
-	engine := t.TempDir()
-	path := filepath.Join(engine, "x86_64-windows") + ":" + filepath.Join(engine, "x86_64-unix")
-	write(t, filepath.Join(engine, "x86_64-windows", "winegstreamer.dll"), "the module's Windows half")
-	if macVideos(path) || macVideos("") {
+	engine, videos := t.TempDir(), t.TempDir()
+	path := filepath.Join(engine, "x86_64-windows") + ":" + filepath.Join(engine, "x86_64-unix") + ":" + videos
+	write(t, filepath.Join(videos, "x86_64-windows", "winegstreamer.dll"), "the module's Windows half")
+	if macVideos(path) || macVideos("") || macVideos(":") {
 		t.Error("a Wine without the module's Mac half decodes video")
 	}
-	write(t, filepath.Join(engine, "x86_64-unix", "winegstreamer.so"), "the module")
-	if !macVideos(path) || !macVideos(path+"/") || macVideos(filepath.Join(engine, "x86_64-windows")) {
-		t.Error("a Wine with the module among its Mac libraries decodes no video, or one with it elsewhere does")
+	write(t, filepath.Join(videos, "x86_64-unix", "winegstreamer.so"), "the module")
+	if !macVideos(path) || !macVideos(videos+"/") || macVideos(filepath.Join(videos, "x86_64-windows")) {
+		t.Error("a Wine with the module beside the launcher decodes no video, or one with it elsewhere does")
+	}
+	write(t, filepath.Join(engine, "x86_64-unix", "winegstreamer.so"), "Wine's own module")
+	if !macVideos(filepath.Join(engine, "x86_64-unix")) {
+		t.Error("a Wine with the module among its own Mac libraries decodes no video")
 	}
 }
 
