@@ -217,10 +217,10 @@ func moveAll(from, to string) (moved bool, err error) {
 // Wine's GStreamer module, for the videos of Black Ops III on a Mac (haveVideos): the archive that
 // launcher/mac-videos.sh builds for the commit of plutonium-mac-aio that mac.sh names (aio_commit there), in a release
 // of its own (.github/workflows/mac-videos.yml), pinned by its SHA-256. Another commit there needs another build here,
-// in the same change. macVideosSHA holds zeros until that release is made and its checksum put here.
+// in the same change.
 const (
 	macVideosURL = "https://github.com/gimme/zombies-hub/releases/download/mac-videos-v1/wine-videos.tar.gz"
-	macVideosSHA = "0000000000000000000000000000000000000000000000000000000000000000"
+	macVideosSHA = "fa483eb73326ce0dd9c7138bfd9b268d5e0ae64fd9ad6696b9008da502aa5ab0"
 )
 
 // macVideosDir is the module's folder in the launcher's folder, and macPluginsDir the folder of the GStreamer plugins
