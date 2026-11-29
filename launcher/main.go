@@ -126,9 +126,11 @@ type launcher struct {
 	// run at a title stays with that title's game again, in place of starting one (takeKept, resume). Only the run
 	// reads and changes it.
 	kept map[string]*openGame
-	// clicked is set for a run that the player started with the room's button: the launcher's first, and each one
-	// after a press. Such a run may ask the player about a copy of the game that lacks the room's map (askMissing). A
-	// run that starts by itself, for the room's next game, asks nothing.
+	// clicked is set for the next run when the player starts it with a press: the room's button, Launch game or Play
+	// local. That is the launcher's first run, and each one after a press. play takes it as it begins. Such a run may
+	// ask the player about a copy of the game that lacks the room's map (askMissing), and downloads the map into the
+	// game files that the launcher downloaded (gameFiles). A run that starts by itself, for the room's next game, or
+	// as the player's room goes over to the launcher's other title, does neither: the room's button says Download.
 	clicked bool
 	// hide hides the launcher's window, once the game it started has a window of its own.
 	hide func()
@@ -630,6 +632,8 @@ func (la *launcher) idle(ctx context.Context, srv *server) (again, solo bool) {
 // asks for it. When play fails, it calls failed with its error before it returns, while its output still goes to its
 // log.
 func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool, asked link, failed func(error)) (err error) {
+	clicked := la.clicked // the player started this run with a press; the next run is one only when it is set again
+	la.clicked = false
 	// closeLog ends the run's log, once it has what the run failed at.
 	closeLog := func() {}
 	defer func() {
@@ -742,7 +746,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 		}
 		la.setTitle(t)
 		files()
-		return la.alone(ctx, nil, l, &launcherapi.Play{Player: l.name}, asked.mapName, done)
+		return la.alone(ctx, nil, l, &launcherapi.Play{Player: l.name}, asked.mapName, clicked, done)
 	}
 	srv.start()
 	if la.stays {
@@ -796,7 +800,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	files()
 	la.say("You are %s on %s.", play.Player, l.host)
 	if solo {
-		return la.alone(ctx, srv, l, play, picked, done)
+		return la.alone(ctx, srv, l, play, picked, clicked, done)
 	}
 	// The launcher now prepares the PC, and then reports that the PC has what the game needs (setReady). A room's
 	// game waits for a player whose launcher is still preparing, however long a first download of the game files
@@ -810,7 +814,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	if play.Room == "" {
 		n = need{pack: picked}
 	}
-	dir, err := la.gameFiles(ctx, srv, l, play, n)
+	dir, err := la.gameFiles(ctx, srv, l, play, n, clicked)
 	if err != nil {
 		return err
 	}
@@ -1454,7 +1458,8 @@ func (la *launcher) getPicked(ctx context.Context, srv *server, from, mapName st
 //
 // mapName is the map of the title that the link names, or "": the room's, from a room. Where the server sends the
 // title's game files a map at a time, and the game's folder is the launcher's own, the launcher gets that map's first.
-func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launcherapi.Play, mapName string, done func()) error {
+// clicked: the player started the run with a press, as they do each game alone (gameFiles).
+func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launcherapi.Play, mapName string, clicked bool, done func()) error {
 	t := la.title()
 	if t == titleT7 {
 		if err := la.haveBoiii(ctx, srv); err != nil {
@@ -1464,7 +1469,7 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		return err
 	}
 	la.doing(ctx, srv, checking)
-	dir, err := la.gameFiles(ctx, srv, l, play, need{pack: mapName})
+	dir, err := la.gameFiles(ctx, srv, l, play, need{pack: mapName}, clicked)
 	if err != nil {
 		return err
 	}

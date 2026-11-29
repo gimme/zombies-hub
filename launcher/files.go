@@ -176,7 +176,13 @@ func (la *launcher) listOf(ctx context.Context, srv *server, t *title) (*launche
 // the first download. In a terminal the player can type a folder: their own copy's, or another folder for the
 // download. A run with no window asks in a dialog, where the player chooses their copy's folder in Windows' folder
 // picker, or has the launcher download the game files (askFiles).
-func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *launcherapi.Play, n need) (dir string, err error) {
+//
+// A map that the launcher's folder lacks is downloaded only in a run that the player started with a press (clicked),
+// or with the first download, which the player agrees to. A run that starts by itself, as when the player's room goes
+// over to this title, downloads none: the room shows that the player lacks its map, and its button says Download,
+// with the size (server/launcher.go: pcLacks). A press of it starts a run that gets the map (play). The room's host
+// may pick map after map, and none of them costs a player a download that they didn't ask for.
+func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *launcherapi.Play, n need, clicked bool) (dir string, err error) {
 	t := la.title()
 	says := info(play, t)
 	la.finding()
@@ -188,7 +194,7 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 		if says.Downloads {
 			la.lacks(ctx, srv, own, says.Zones)
 		}
-		if dir, err := la.askMissing(ctx, srv, l, says, own, n); err != nil || dir != "" {
+		if dir, err := la.askMissing(ctx, srv, l, says, own, n, clicked); err != nil || dir != "" {
 			return dir, err
 		}
 		// until the download is done, the PC lacks what the game needs
@@ -221,7 +227,10 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 	if err != nil {
 		return "", err
 	}
-	n = n.resolve(list, says.Zones)
+	if n = n.resolve(list, says.Zones); !clicked && !first && !hasZone(dir, n.zone) {
+		la.say("%s: the game files this PC downloaded lack the room's map. The room's button downloads it.", t.name)
+		n = need{}
+	}
 	_, bytes := packsFor(list, says.Zones, dir, n)
 	if first && !agreed {
 		la.say("The launcher found no %s on this PC: its game files come from %s, %s, into", t.name, l.host, megabytes(bytes))
@@ -296,10 +305,8 @@ func zonesIn(dir string, zones []string) []string {
 // config's folder of their own copy is "none"; the tray's menu chooses their own copy again). askMissing then returns
 // "". Or they choose another copy's folder, which it returns. It returns own when the copy has the map, when it does
 // not ask, and when the player cancelled.
-func (la *launcher) askMissing(ctx context.Context, srv *server, l link, says launcherapi.Title, own string, n need) (string, error) {
+func (la *launcher) askMissing(ctx context.Context, srv *server, l link, says launcherapi.Title, own string, n need, clicked bool) (string, error) {
 	t := la.title()
-	clicked := la.clicked
-	la.clicked = false
 	if !clicked || !la.boxes || !says.Downloads || n.zone != "" && hasZone(own, n.zone) || n.zone == "" && n.pack == "" {
 		return own, nil
 	}

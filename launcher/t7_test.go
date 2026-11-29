@@ -422,6 +422,85 @@ func TestBoiiiDownloadsByMap(t *testing.T) {
 	}
 }
 
+// A map that the player's room goes over to, which the game files that the launcher downloaded lack, is downloaded at
+// the player's press of the room's button alone, which then says Download. A run that starts by itself, as the room
+// comes back from a game that the launcher doesn't start, downloads nothing: it says what the folder has, and that the
+// PC is ready, and the server shows the map as missing.
+func TestBoiiiRoomsMapWaitsForAPress(t *testing.T) {
+	l := newFakeServer(t)
+	l.t7 = map[string]string{"BlackOps3.exe": "the game", "zone/zm_common.ff": "what every map loads",
+		"zone/zm_factory.ff": "The Giant", "zone/zm_tomb.ff": "Origins", "zone/zm_tomb.xpak": "Origins' pictures"}
+	l.packs = map[string]string{"zone/zm_factory.ff": "zm_factory", "zone/zm_tomb.ff": "zm_tomb", "zone/zm_tomb.xpak": "zm_tomb"}
+	room := func(needs string) launcherapi.Play {
+		play := t7Play(l, needs, nil)
+		play.Titles[launcherapi.T7] = launcherapi.Title{Zones: t7Zones, Downloads: true}
+		return play
+	}
+	l.play = room("zone/zm_factory.ff")
+	tl := newT7Launcher(t, "\n")
+	tl.stays = true
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() { done <- tl.run(ctx, []string{l.link()}) }()
+	dir := filepath.Join(tl.home, "t7")
+	// runs counts the runs that got as far as the game files, and reports whether the last has seen to them
+	runs := func() (int, bool) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		n := 0
+		for _, r := range l.reports {
+			if r.Doing == checking {
+				n++
+			}
+		}
+		last := len(l.reports) > 0 && l.reports[len(l.reports)-1].Doing == "" && !l.reports[len(l.reports)-1].Running
+		return n, last
+	}
+	eventually(t, "the run that the player's link started downloaded the room's map", func() bool {
+		n, seen := runs()
+		return n == 1 && seen && l.said() == "zone/zm_factory.ff"
+	})
+	l.calls()
+	// the room goes over to Black Ops, which plays in the browser: the launcher's player is in no room of its titles
+	l.mu.Lock()
+	l.play = launcherapi.Play{Player: "Ann", Titles: l.play.Titles}
+	l.mu.Unlock()
+	time.Sleep(100 * time.Millisecond)
+	// and back to Black Ops III, on a map that the folder lacks
+	l.mu.Lock()
+	l.play = room("zone/zm_tomb.ff")
+	l.mu.Unlock()
+	eventually(t, "a run started by itself, and saw to the game files", func() bool {
+		n, seen := runs()
+		return n == 2 && seen
+	})
+	time.Sleep(100 * time.Millisecond)
+	if got := l.calls(); slices.ContainsFunc(got, func(c string) bool { return strings.Contains(c, "zm_tomb") }) ||
+		isFile(filepath.Join(dir, "zone", "zm_tomb.ff")) {
+		t.Fatalf("the launcher downloaded the room's map that no one asked for: %q", got)
+	}
+	l.mu.Lock()
+	ready := l.ready[len(l.ready)-1]
+	l.mu.Unlock()
+	if l.said() != "zone/zm_factory.ff" || !ready {
+		t.Errorf("the launcher said that the folder has %q, and that the PC is ready: %v", l.said(), ready)
+	}
+	// the player presses Download
+	eventually(t, "the room's map was downloaded at the player's press", func() bool {
+		tl.press()
+		return isFile(filepath.Join(dir, "zone", "zm_tomb.ff")) && l.said() == "zone/zm_factory.ff,zone/zm_tomb.ff"
+	})
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the launcher did not end as it was quit")
+	}
+	if !strings.Contains(tl.out.String(), "lack the room's map. The room's button downloads it.") {
+		t.Errorf("what the launcher said:\n%s", tl.out)
+	}
+}
+
 // The lobby's Play local starts Black Ops III at its menu, with nothing typed into it. With the map that the player
 // picked in the page, a PC whose game files are the launcher's gets that map's first.
 func TestBoiiiAlone(t *testing.T) {

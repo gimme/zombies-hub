@@ -43,11 +43,12 @@ import (
 // (GET /launcher/<title>/files), which has the hash of each file's contents, and then each file
 // (GET /launcher/<title>/files/<path>), from where an earlier download stopped. Black Ops III's list is in packs, one
 // for each map and one that every map needs, which has the map that the game comes with (gameSends), and a launcher
-// downloads the packs of the maps that its player plays, or asks for in the lobby's Play local. The files are sent at
-// the rate that all the
-// server's downloads share (web.pace). The launcher reports the progress of its download (POST /launcher/files). The
-// player's room shows it on the player, as it shows a browser's download of a T5 map. The game waits for a player
-// whose launcher is still preparing (pcLate, preparing), until the launcher reports that the PC is ready (?ready=1).
+// downloads the packs of the maps that its player plays, or asks for in the lobby's Play local. It gets a map that
+// the PC lacks only once the player asks for it: the room shows the player as missing the map, and its button says
+// Download (launcher/files.go: gameFiles). The files are sent at the rate that all the server's downloads share
+// (web.pace). The launcher reports the progress of its download (POST /launcher/files). The player's room shows it
+// on the player, as it shows a browser's download of a T5 map. The game waits for a player whose launcher is still
+// preparing (pcLate, preparing), until the launcher reports that the PC is ready (?ready=1).
 //
 // The launcher's calls carry the player's key. Like a call from the player's page, a launcher's call sets the address
 // where the server expects the player's game (player.addr). On a server where players sign in with Discord, the key
@@ -530,6 +531,8 @@ type launcherReport struct {
 	began time.Time // when the current download began
 	seen  time.Time // when the launcher last made any call; zero for a launcher that is not running
 	held  int       // how many of the launcher's calls the server holds now (serveLauncherPlay)
+	// version is the version that the player's launcher last said it started as (launcherStarted).
+	version string
 	// of is the title that the launcher is at, as its last GET /launcher/play said (launcherAt): the title of its
 	// player's room, or the one that the player plays alone. ready, copied and has are of that title.
 	of    string
@@ -772,10 +775,15 @@ func (l *lobby) launcherOpen(p *player) bool {
 // launcherStarted records that p's launcher started a try (serveLauncherStarted), of the version it says. It counts as
 // running from then on, for launcherQuiet, in which its next call comes unless a download of a later release takes
 // longer. The last try's failure goes, as the launcher takes it back once it calls again. The caller holds l.mu.
+//
+// A launcher that runs starts another try at each press of its player's, and each time their room goes over to a game
+// that it starts. The log says that it started only when it was not running, or another version runs in its place.
 func (l *lobby) launcherStarted(p *player, version string) {
-	log.Printf("server: %s's launcher started (version %q)", p.asked, version)
 	was := l.launcherOpen(p)
-	p.launcher.seen, p.launcher.quit, p.launcher.stopped = time.Now(), false, time.Time{}
+	if !was || version != p.launcher.version {
+		log.Printf("server: %s's launcher started (version %q)", p.asked, version)
+	}
+	p.launcher.seen, p.launcher.quit, p.launcher.stopped, p.launcher.version = time.Now(), false, time.Time{}, version
 	if !was || p.launcher.Failed != "" {
 		p.launcher.Failed = ""
 		l.change()
