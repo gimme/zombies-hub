@@ -183,6 +183,29 @@ test("a launcher too old for the server is turned away, and the room links to th
     await expect(ann.locator('#ready')).toHaveText('Connect');
   });
 
+test('the button says that the launcher starts while the launcher asks whether to play on the server', async ({ player }) => {
+  const ann = await player('Ann');
+  await ann.locator('#make').click();
+  await ann.locator('#titlepick').getByRole('radio', { name: 'Black Ops II', exact: true }).click();
+  await expect(ann.locator('#ready')).toHaveText('Connect');
+  await ann.locator('#ready').click();
+  await expect(ann.locator('#ready')).toHaveText('Connecting...');
+  // The browser's question takes the focus, and the player answers it. The launcher then asks its own, of a server
+  // that the PC has not played on, which takes the focus again (launcher/main.go: trust). The server hears nothing of
+  // the launcher until the player answers that one.
+  const focus = (type: string) => ann.evaluate((t) => window.dispatchEvent(new Event(t)), type);
+  await focus('blur');
+  await focus('focus');
+  await focus('blur');
+  await ann.waitForTimeout(6000); // past the wait once a question is answered
+  await expect(ann.locator('#ready')).toHaveText('Connecting...');
+  await expect(ann.locator('#pcget')).toHaveText('First time? Install Zombies Launcher.'); // not "Nothing happened?"
+  // the player said no: the page has the focus again, and the button is back a moment later
+  await focus('focus');
+  await expect(ann.locator('#ready')).toHaveText('Connecting...');
+  await expect(ann.locator('#ready')).toHaveText('Connect', { timeout: 10000 });
+});
+
 test('a Mac is shown the line that installs the launcher from Terminal', async ({ server, player }) => {
   const ann = await player('Ann', { query: 'mac=1' }); // a Mac's page, on this PC
   await ann.locator('#make').click();
@@ -490,11 +513,10 @@ test.describe('a server that sends game files', () => {
     const says = await onOrigins(server, ann);
     expect(await says('zone/all/zm_transit.ff')).toBe(200);
     await expect(ann.locator('#members li.mine .badge')).toHaveText('Missing map');
-    // the button opens the launcher, which asks before it downloads
+    // the button opens the launcher, which asks before it downloads, and nothing more is said under it
     await expect(ann.locator('#ready')).toHaveText('Download');
     await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'launch');
-    await expect(ann.locator('#roomnote')).toHaveText("Your Black Ops II doesn't have this map. The launcher can " +
-      'download the game files from the server instead.');
+    await expect(ann.locator('#roomnote')).toBeHidden();
     // her launcher has the server's game files, which have the map
     expect(await says('zone/all/zm_tomb.ff,zone/all/zm_transit.ff')).toBe(200);
     await expect(ann.locator('#members li.mine .badge')).toHaveText('Not ready');

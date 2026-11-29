@@ -63,15 +63,20 @@ test('a Black Ops III room opens the launcher, says where to get it, and how to 
   const old = await launcherOf(server, ann, '3');
   expect(await old.asks()).toBe(426);
   await expect(ann.locator('#pcget')).toHaveText('Your Zombies Launcher is too old for this server. Install the new one.');
-  // one that starts it: a copy of the game without the room's map, which the server sends
+  // one that starts it: a copy of the game without the room's map, which the server sends. The button says the size
+  // of the download, and nothing more is said under it: the launcher's question says the rest.
   const launcher = await launcherOf(server, ann);
   expect(await launcher.has('zone/zm_factory.ff')).toBe(200);
   await expect(ann.locator('#pcinstall')).toBeHidden();
   await expect(ann.locator('#members li.mine .badge')).toHaveText('Missing map');
-  await expect(ann.locator('#ready')).toHaveText('Download');
-  await expect(ann.locator('#roomnote')).toHaveText("Your Black Ops III doesn't have this map. The launcher can " +
-    'download the game files from the server instead.');
+  await expect(ann.locator('#ready')).toHaveText('Download · 2 MB'); // the map alone, into the game files it downloaded
+  await expect(ann.locator('#roomnote')).toBeHidden();
   await expect(ann.locator('#launchgame')).toHaveAttribute('aria-disabled', 'true');
+  // the player's own copy, which the launcher downloads nothing into: the download is what every map needs (3 MB of
+  // global-setup.ts), with the map
+  expect(await launcher.has('zone/zm_factory.ff', true)).toBe(200);
+  await expect(ann.locator('#ready')).toHaveText('Download · 5 MB');
+  await expect(ann.locator('#roomnote')).toBeHidden();
   expect(await launcher.has('zone/zm_factory.ff,zone/zm_tomb.ff')).toBe(200);
   await expect(ann.locator('#members li.mine .badge')).toHaveText('Not ready');
   await expect(ann.locator('#ready')).toHaveText('Need 1 more');

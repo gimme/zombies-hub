@@ -55,7 +55,8 @@ export const t7Console = (room: Room): string =>
 // nothing with the link, and tells the page nothing either way. So the page watches what follows a click (openLauncher):
 // the browser's question takes the focus from the page, and a launcher that starts calls the server. When neither
 // happens within LAUNCHER_WAIT, the PC has no launcher, as far as the page can tell (launcherMissed). Until then, the
-// room's button says that the launcher starts (launcherOpening).
+// room's button says that the launcher starts (launcherOpening). So it does while the launcher asks whether to play on
+// a server that the PC has not played on: it calls the server only once the player said yes.
 //
 // The launcher's releases are on GitHub. The server says where the latest release's setup is (server/web.go: GET
 // /server), and the page links to it. GitHub sends the file as a download, so the page stays.
@@ -211,10 +212,11 @@ export function onPC(v: View, of: string): OnPC | null {
 // launcher said so two seconds after the click on the one Mac that was timed. A sign that comes late still takes the
 // line that installs the launcher away (launcherSeen).
 const LAUNCHER_WAIT = onMac ? 4000 : 1500;
-// How long the button goes on saying that the launcher starts once the browser's question is answered, which the
-// page takes it to be when it has the focus again. A player who answered no then has the button back.
+// How long the button goes on saying that the launcher starts once a question is answered, which the page takes it to
+// be when it has the focus again. A player who answered no then has the button back.
 const LAUNCHER_ANSWERED = onMac ? 6000 : 5000;
-// How long it says so at most, for a question that stays open.
+// How long it says so at most, for a question that stays open: from the click, or from when the page last lost the
+// focus.
 const LAUNCHER_LIMIT = 60000;
 let stopWatching = (): void => {};
 
@@ -259,13 +261,23 @@ export function openLauncher(solo = false, of = '', map = ''): void {
     launcherOpening = false;
     page.redraw();
   };
+  const wait = (ms: number) => {
+    clearTimeout(limit);
+    limit = window.setTimeout(over, ms);
+  };
+  // The page lost the focus to a question: the browser's, or the launcher's own, which a launcher asks before it calls
+  // a server that the PC has not played on (launcher/main.go: trust). The server hears nothing of the launcher until
+  // the player answers it, so the button goes on saying that the launcher starts while either is open, and for
+  // LAUNCHER_ANSWERED once the page has the focus again.
   const away = () => {
     asked = true;
+    wait(LAUNCHER_LIMIT);
+  };
+  const hidden = () => {
+    if (document.hidden) away();
   };
   const back = () => {
-    if (!asked) return;
-    clearTimeout(limit);
-    limit = window.setTimeout(over, LAUNCHER_ANSWERED);
+    if (asked) wait(LAUNCHER_ANSWERED);
   };
   const timer = window.setTimeout(() => {
     if (asked || (view && view.you.launcher) || launcherMissed) return;
@@ -275,17 +287,17 @@ export function openLauncher(solo = false, of = '', map = ''): void {
     stopWatching();
     page.redraw();
   }, LAUNCHER_WAIT);
-  limit = window.setTimeout(over, LAUNCHER_LIMIT);
+  wait(LAUNCHER_LIMIT);
   stopWatching = () => {
     clearTimeout(timer);
     clearTimeout(limit);
     removeEventListener('blur', away);
     removeEventListener('focus', back);
-    document.removeEventListener('visibilitychange', away);
+    document.removeEventListener('visibilitychange', hidden);
   };
   addEventListener('blur', away);
   addEventListener('focus', back);
-  document.addEventListener('visibilitychange', away);
+  document.addEventListener('visibilitychange', hidden);
   launcherOpening = true;
   page.redraw();
   location.assign(link);

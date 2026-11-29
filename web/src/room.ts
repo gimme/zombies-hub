@@ -40,7 +40,7 @@ import { modNames, modOn, modValue } from './mods';
 import { mayLeaveGame } from './question';
 import { bo1Settings } from './settings';
 import { store } from './storage';
-import { CLIENTS, mapsOf, ownPC, titleName, versusesOf, versusOf } from './titles';
+import { bytesText, CLIENTS, mapsOf, ownPC, titleName, versusesOf, versusOf } from './titles';
 import {
   launcherDownloads, launcherHere, launcherMacLine, launcherMissed, launcherOn, launcherSays, launcherSeen,
   launcherSetup, launcherStep, onWindows, openLauncher, t6Console, t7Console,
@@ -208,8 +208,10 @@ export function showRoomButton(v: View, room: Room): void {
     //
     // A copy of the game without the pack of the room's map lacks the map (server/launcher.go: pcLacks). The player
     // is then not ready until the host picks another map. Where the server sends the game's files, the button is
-    // Download: it opens the launcher, which downloads the map into the game files that it downloaded, or asks
-    // whether to download the server's game files and use them in place of the player's own copy.
+    // Download, with the size of the download (missingBytes): it opens the launcher, which downloads the map into the
+    // game files that it downloaded, or asks whether to download the server's game files and use them in place of
+    // the player's own copy. The launcher's question says the rest. Where the server sends none, the line under the
+    // button says why the map is missing.
     if (pc && launcherOn() && !v.you.ready && !handOn()) {
       const mine = room.members.find((x) => x.id === me.id);
       const says = launcherSays(v, false);
@@ -217,11 +219,13 @@ export function showRoomButton(v: View, room: Room): void {
       else if (v.you.launcherFailed) m = { label: 'Try again', does: 'launch', primary: true };
       else if (!v.you.launcher) m = { label: 'Connect', does: 'launch', primary: true };
       else if (mine && mine.missing) {
-        const sends = launcherDownloads(v, room.of);
-        lacks = `Your ${game} doesn't have this map` + (sends
-          ? '. The launcher can download the game files from the server instead.'
-          : ': it comes with a map pack.');
-        m = sends ? { label: 'Download', does: 'launch', primary: true } : { label: 'Missing map', disabled: true };
+        if (launcherDownloads(v, room.of)) {
+          const bytes = missingBytes(v, room);
+          m = { label: 'Download' + (bytes ? ' · ' + bytesText(bytes) : ''), does: 'launch', primary: true };
+        } else {
+          lacks = `Your ${game} doesn't have this map: it comes with a map pack.`;
+          m = { label: 'Missing map', disabled: true };
+        }
       }
     }
   }
@@ -237,6 +241,23 @@ export function showRoomButton(v: View, room: Room): void {
   }
   countDown(open && room.startsIn ? room.startsIn : 0, m.label);
   showLaunch(v, room);
+}
+
+/**
+ * The size of what the room's Download gets, for a player whose game folder lacks the room's map, as the launcher's
+ * question says it (launcher/files.go: askMissing). The launcher downloads nothing into the player's own copy of the
+ * game, so for one it is the server's game files: what every map needs, with the room's map. Into game files that
+ * it downloaded, it is the map alone. It is 0 while the server has not listed its game files.
+ *
+ * On a Mac that plays no videos, the launcher takes none of Black Ops III's (launcher/files.go: listOf), and its
+ * question says a little less.
+ */
+function missingBytes(v: View, room: Room): number {
+  const title = v.titles.find((t) => t.id === room.of);
+  const map = v.maps.find((m) => m.name === room.map);
+  const alone = (map && map.bytes) || 0;
+  if (!v.you.launcherOwn) return alone;
+  return title && title.bytes ? title.bytes + alone : 0;
 }
 
 /**
