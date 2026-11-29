@@ -260,6 +260,9 @@ func (h *web) serveLauncherCall(w http.ResponseWriter, r *http.Request) {
 		h.serveLauncherStopped(w, r)
 		return
 	}
+	if !h.lobby.afterStop(r) {
+		return // the late call of a launcher that stopped, which has gone
+	}
 	l := h.lobby
 	what := strings.TrimPrefix(r.URL.Path, "/launcher/")
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
@@ -342,9 +345,10 @@ func (h *web) serveLauncherStarted(w http.ResponseWriter, r *http.Request) {
 
 // serveLauncherStopped answers POST /launcher/stopped, which a launcher sends as it ends because its player quit it,
 // or because it has to be installed again (launcherapi.Report: Setup). The player's room then says at once that no
-// launcher runs, and its button opens one again. A launcher that ends
-// without the call, as one that was killed does, counts as running for launcherQuiet more. Like the call that says a
-// launcher started, the server takes this one from a launcher of any version.
+// launcher runs, and its button opens one again. A call that the launcher sent before, which reaches the server after
+// this one, doesn't bring it back (afterStop). A launcher that ends without the call, as one that was killed does,
+// counts as running for launcherQuiet more. Like the call that says a launcher started, the server takes this one
+// from a launcher of any version.
 func (h *web) serveLauncherStopped(w http.ResponseWriter, r *http.Request) {
 	l := h.lobby
 	l.mu.Lock()
@@ -539,6 +543,9 @@ type launcherReport struct {
 	// quit is set when the launcher said that its player quit it while the server still held a call of it
 	// (launcherQuit), until that call ends, or a launcher of theirs calls again.
 	quit bool
+	// stopped is when a launcher of the player's last said that it stopped (launcherQuit), until one says that it
+	// started (launcherStarted). A call that comes within launcherLate of it waits until then (afterStop).
+	stopped time.Time
 	// copied is set once the launcher has said which of the maps' zones the player's game folder has (launcherHas),
 	// and has are those zones. A room on a map in another zone shows the player as missing the map (pcLacks). own is
 	// set when the folder is the player's own copy of the game, which the launcher only reads: it downloads a map
@@ -546,6 +553,39 @@ type launcherReport struct {
 	copied bool
 	has    []string
 	own    bool
+}
+
+// launcherLate is how long after a launcher said that it stopped the server takes a call of its player's launcher to
+// be one that the launcher sent before that (afterStop). Such a call reached the server late: it went over another
+// connection than the one that said the launcher stopped, which the launcher sent as it gave the call up. It comes
+// within the moment that it takes to cross the network. Tests lower it.
+var launcherLate = 5 * time.Second
+
+// afterStop waits until launcherLate has passed since a launcher of the player's said that it stopped, for a call
+// that comes before that, and reports whether the call is there still. A call that the launcher which stopped sent
+// before it stopped is not: the launcher has gone, and so has its connection. Without the wait, the call would count
+// as one of a running launcher, and the player's room would show it as running for launcherQuiet more. A call of
+// another launcher of the player's, on another computer, is there still, and is taken then. A launcher that starts
+// says so first (launcherStarted), and its calls don't wait.
+func (l *lobby) afterStop(r *http.Request) bool {
+	l.mu.Lock()
+	var wait time.Duration
+	if p := l.launcherOf(r); p != nil && !p.launcher.stopped.IsZero() {
+		wait = time.Until(p.launcher.stopped.Add(launcherLate))
+	}
+	l.mu.Unlock()
+	if wait <= 0 {
+		return true
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-r.Context().Done():
+	case <-l.ctx.Done():
+	}
+	return false
 }
 
 // launcherQuiet is how long a launcher may have no call open, and make none, before the server considers it stopped.
@@ -746,7 +786,7 @@ func (l *lobby) launcherOpen(p *player) bool {
 func (l *lobby) launcherStarted(p *player, version string) {
 	log.Printf("server: %s's launcher started (version %q)", p.asked, version)
 	was := l.launcherOpen(p)
-	p.launcher.seen, p.launcher.quit = time.Now(), false
+	p.launcher.seen, p.launcher.quit, p.launcher.stopped = time.Now(), false, time.Time{}
 	if !was || p.launcher.Failed != "" {
 		p.launcher.Failed = ""
 		l.change()
@@ -850,6 +890,7 @@ func (l *lobby) launcherTitle(p *player) string {
 // The caller holds l.mu.
 func (l *lobby) launcherQuit(p *player) {
 	log.Printf("server: %s's launcher stopped", p.asked)
+	p.launcher.stopped = time.Now()
 	if p.launcher.held > 0 {
 		p.launcher.quit = true
 		return

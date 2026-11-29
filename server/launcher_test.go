@@ -279,7 +279,11 @@ func TestLauncherStopped(t *testing.T) {
 	if running() {
 		t.Error("a launcher that said its player quit it still counts as running")
 	}
-	// while the server holds its call, it runs until the call ends
+	// while the server holds its call, it runs until the call ends: a launcher of hers that starts again, as it says
+	// first
+	if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/started", ann.Key, ""); rsp.StatusCode != http.StatusOK {
+		t.Fatalf("started: %s", rsp.Status)
+	}
 	first = playOf(t, h, ann.Key)
 	req := httptest.NewRequest(http.MethodGet, "/launcher/play?seen="+first.Version, nil)
 	ctx, cancel := context.WithCancel(req.Context())
@@ -315,6 +319,67 @@ func TestLauncherStopped(t *testing.T) {
 	}
 	if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/stopped", "0123456789abcdef", ""); rsp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("the launcher of a key the server doesn't know, stopped: %s", rsp.Status)
+	}
+}
+
+// A call that a launcher sent before it said that it stopped, and that reaches the server after that, doesn't make it
+// count as running again: it waits out the moment after the stop, and its launcher has gone by then. A call of
+// another launcher of the player's, on another computer, is taken once that moment is over. The calls of a launcher
+// that says that it started don't wait.
+func TestLauncherLateCall(t *testing.T) {
+	was := launcherLate
+	launcherLate = 300 * time.Millisecond
+	defer func() { launcherLate = was }()
+	l, _ := t6Lobby(t)
+	h := &web{lobby: l, publicPort: 4000}
+	ann := l.hello("", "Ann")
+	running := func() bool { return l.viewOf(ann.Token).You.Launcher }
+	// call asks what to play as the launcher does, and returns when the server has answered. gone, when set, is how
+	// long the launcher that sent the call stays connected.
+	call := func(gone time.Duration) (status int, took time.Duration) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/launcher/play?ready=1", nil)
+		if gone > 0 {
+			ctx, cancel := context.WithTimeout(req.Context(), gone)
+			defer cancel()
+			req = req.WithContext(ctx)
+		}
+		req.Header.Set("Authorization", launcherapi.Key+ann.Key)
+		req.Header.Set(launcherapi.VersionHeader, strconv.Itoa(launcherapi.MinVersion))
+		rec := httptest.NewRecorder()
+		start := time.Now()
+		h.ServeHTTP(rec, req)
+		return rec.Code, time.Since(start)
+	}
+	stop := func() {
+		t.Helper()
+		if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/stopped", ann.Key, ""); rsp.StatusCode != http.StatusOK {
+			t.Fatalf("stopped: %s", rsp.Status)
+		}
+	}
+	playOf(t, h, ann.Key)
+	stop()
+	// the late call of the launcher that stopped, whose connection is gone a moment after the call reached the server
+	call(50 * time.Millisecond)
+	if running() {
+		t.Error("a late call of a launcher that stopped made it count as running")
+	}
+	time.Sleep(launcherLate)
+	if running() {
+		t.Error("a launcher that stopped counts as running once the moment after its stop is over")
+	}
+	// a call of her launcher on another computer, which stays connected: taken once the moment is over
+	stop()
+	if status, took := call(0); status != http.StatusOK || took < launcherLate*2/3 || !running() {
+		t.Errorf("another launcher's call: %d after %s, running %v", status, took, running())
+	}
+	// a launcher that starts says so first: its calls are taken at once
+	stop()
+	if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/started", ann.Key, ""); rsp.StatusCode != http.StatusOK {
+		t.Fatalf("started: %s", rsp.Status)
+	}
+	if status, took := call(0); status != http.StatusOK || took > launcherLate/2 || !running() {
+		t.Errorf("the call of a launcher that started: %d after %s, running %v", status, took, running())
 	}
 }
 

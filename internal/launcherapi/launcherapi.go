@@ -58,7 +58,11 @@
 //	POST /launcher/stopped          the launcher ends because its player quit it, or because it can't play until the
 //	                                player installs it again (Report.Setup). The player's room then shows at once
 //	                                that no launcher runs, where the server otherwise waits a while for a launcher's
-//	                                next call. The server takes it from a launcher of any version, as it does the first
+//	                                next call. The server takes it from a launcher of any version, as it does the first.
+//	                                A call that comes within a few seconds after it waits until those are over, and
+//	                                is dropped when its launcher has gone by then: it is one that the launcher sent
+//	                                before, and gave up as it ended. A launcher that starts says so first, and its
+//	                                calls don't wait
 //	POST /launcher/files            Report: how the launcher is doing, such as how far its download of the game files
 //	                                is. The room shows it
 //	GET  /launcher/<title>/files    Files: a title's game files, as the server has them, when it sends them
