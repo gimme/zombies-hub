@@ -1,10 +1,10 @@
 #!/bin/bash
 # launcher/mac-videos.sh - build what the Wine that the launcher runs in on a Mac needs to play videos: Wine's
 # GStreamer module, winegstreamer. plutonium-mac-aio builds its Wine without it (its build/build.sh), and Black Ops III
-# plays its videos through it (docs/development.md: "Black Ops III on a Mac"). The script mac.sh installs it beside
-# the launcher and registers it in the prefix (get_videos there).
+# plays its videos through it (docs/development.md: "Black Ops III on a Mac"). The launcher installs it beside itself
+# on a Mac and registers it in the prefix (launcher/boiii_mac.go: haveVideos).
 #
-#   bash launcher/mac-videos.sh       build build/mac-videos/wine-videos.tar.xz, and print its checksum
+#   bash launcher/mac-videos.sh       build build/mac-videos/wine-videos.tar.gz, and print its checksum
 #
 # The module is built from what plutonium-mac-aio builds its Wine from, at the commit that mac.sh names (aio_commit):
 # CodeWeavers' CrossOver source, with plutonium-mac-aio's patches, configured as its build.sh configures it, but with
@@ -25,7 +25,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$repo/build/mac-videos
 cache=${MAC_VIDEOS_CACHE:-$work/cache}
-out=$work/wine-videos.tar.xz
+out=$work/wine-videos.tar.gz # gzip, which the launcher unpacks with Go's own packages
 
 # plutonium-mac-aio at the commit of mac.sh, whose patches and manifest the build goes by.
 aio_repo=$(sed -n 's/^aio_repo=//p' "$repo/launcher/mac.sh")
@@ -174,7 +174,7 @@ codesign -fs - "$pack/x86_64-unix/winegstreamer.so" 2> /dev/null || die "the mod
 cp "$wine/COPYING.LIB" "$pack/"
 cat > "$pack/README.txt" << EOF
 Wine's GStreamer module (winegstreamer), for the Wine of plutonium-mac-aio, which is built without it. Zombies
-Launcher's script for a Mac installs it and registers it in that Wine's prefix, for the videos of Black Ops III.
+Launcher installs it on a Mac and registers it in that Wine's prefix, for the videos of Black Ops III.
 
 It is Wine's code, under the GNU Lesser General Public License (COPYING.LIB), built by launcher/mac-videos.sh of
 https://github.com/gimme/zombies-hub from:
@@ -186,7 +186,7 @@ EOF
 if grep -r -l -a -F -e "$HOME/" -e "$work" "$pack" > /dev/null; then
     die "the module names this Mac's folders: $(grep -r -l -a -F -e "$HOME/" -e "$work" "$pack" | head -3)"
 fi
-COPYFILE_DISABLE=1 tar -cJf "$out.part" --uid 0 --gid 0 --uname root --gname wheel -C "$pack" . && mv -f "$out.part" "$out" ||
+COPYFILE_DISABLE=1 tar -czf "$out.part" --uid 0 --gid 0 --uname root --gname wheel -C "$pack" . && mv -f "$out.part" "$out" ||
     die "could not write $out"
 say "$out ($(du -h "$out" | cut -f 1))"
 echo "SHA-256 $(shasum -a 256 "$out" | cut -d ' ' -f 1)"

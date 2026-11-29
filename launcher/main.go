@@ -219,18 +219,20 @@ type launcher struct {
 	// programs has each title's own programs, by the title's id: the only programs the launcher accepts from a
 	// server. It maps each program's path, in lowercase, to its hash (programs.go).
 	programs map[string]map[string]string
-	// mac is the version of the script that started the launcher on a Mac (mac.go), or "" where none did. macVideos
-	// is whether the Wine of that Mac decodes video (mac.go: macVideos). The next two are for Black Ops III there
-	// (boiii_mac.go): installSteam installs Steam in the Wine prefix that the launcher runs in, with Valve's
+	// mac is the version of the script that started the launcher on a Mac (mac.go), or "" where none did. The rest
+	// are for Black Ops III there (boiii_mac.go). macVideos is whether the Wine of that Mac decodes video, as the
+	// launcher found before the game's last start (haveVideos), and module is Wine's module for it, which the
+	// launcher installs. installSteam installs Steam in the Wine prefix that the launcher runs in, with Valve's
 	// installer, which it keeps as the file setup, and standIn registers the stand-in for Windows' video decoder
 	// there, or takes it away.
 	mac          string
 	macVideos    bool
+	module       *macModule
 	installSteam func(ctx context.Context, setup string) error
 	standIn      func(on bool) error
 }
 
-// noVideos reports whether the games' videos don't play here: on a Mac whose Wine decodes none (mac.go: macVideos).
+// noVideos reports whether the games' videos don't play here: on a Mac whose Wine decodes none (haveVideos).
 func (la *launcher) noVideos() bool { return la.mac != "" && !la.macVideos }
 
 // makerKey is the public half of the key that the launcher's maker signs its builds with (release.pub, which make
@@ -307,12 +309,19 @@ func main() {
 	la.key, _ = release.ParsePublic(makerKey)
 	la.version, _ = strconv.ParseInt(version, 10, 64)
 	la.programs = ownPrograms()
-	la.mac, la.macVideos, la.standIn = os.Getenv(macEnv), macVideos(os.Getenv(macEngineEnv)), standInDecoder
+	la.mac, la.standIn = os.Getenv(macEnv), standInDecoder
 	la.installSteam = func(ctx context.Context, setup string) error {
 		return installSteam(ctx, la.client, steamSetup, setup)
 	}
 	if la.mac != "" {
 		ownDesktop()
+		system := os.Getenv("SystemRoot")
+		if system == "" {
+			system = `C:\windows`
+		}
+		la.module = &macModule{url: macVideosURL, sha: macVideosSHA, dir: filepath.Join(la.home, macVideosDir),
+			plugins:  filepath.Join(la.home, filepath.FromSlash(macPluginsDir)),
+			system32: filepath.Join(system, "System32"), register: regsvr32}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -720,6 +729,9 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 			return err
 		}
 	}
+	// On a Mac, the build that plays puts its release's script in place for the next link, before it looks at the
+	// script that started it (mac.go).
+	la.keepScript()
 	if offline {
 		if macOld(la.mac) {
 			return errSetup

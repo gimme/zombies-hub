@@ -1,17 +1,18 @@
 # .github/workflows/mac-videos.yml - release Wine's GStreamer module for plutonium-mac-aio's Wine when a tag
 # mac-videos-v<N> is pushed.
 #
-# The launcher's script for a Mac (launcher/mac.sh) installs the module, for the videos of Black Ops III (get_videos
-# there), from the release of the tag that its videos_url names, and checks it by the checksum in videos_sha. The
-# module is built for the commit of plutonium-mac-aio that the script names (aio_commit), so a change of that commit
-# needs a new release, and then the script names its tag and checksum. The release is a tag of its own, and not the
-# launcher's: a module changes with that commit only, and the launcher's releases (launcher.yml) do not change it.
+# The launcher installs the module on a Mac, for the videos of Black Ops III (launcher/boiii_mac.go: haveVideos),
+# from the release of the tag that its macVideosURL names, and checks it by the checksum in macVideosSHA. The module
+# is built for the commit of plutonium-mac-aio that the launcher's script names (launcher/mac.sh: aio_commit), so a
+# change of that commit needs a new release, and then the launcher names its tag and checksum. The release is a tag
+# of its own, and not the launcher's: a module changes with that commit only, and the launcher's releases
+# (launcher.yml) do not change it.
 #
 # The build job builds the module as launcher/mac-videos.sh does on a Mac, on one of GitHub's Macs with Apple
 # Silicon. It runs Wine's build tools for Intel with Rosetta, as on a player's Mac, and installs what the build needs
-# from Homebrew. The publish job publishes the release with the module's archive, wine-videos.tar.xz, and its
+# from Homebrew. The publish job publishes the release with the module's archive, wine-videos.tar.gz, and its
 # checksum in the release's notes. Only that job may write to the repository. A release that is there already is not
-# changed: the checksum that a script names stays the archive's.
+# changed: the checksum that a launcher names stays the archive's.
 name: mac-videos
 on:
   push:
@@ -38,7 +39,7 @@ jobs:
       - id: build
         run: |
           bash launcher/mac-videos.sh
-          echo "sha=$(shasum -a 256 build/mac-videos/wine-videos.tar.xz | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+          echo "sha=$(shasum -a 256 build/mac-videos/wine-videos.tar.gz | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -50,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release
-          path: build/mac-videos/wine-videos.tar.xz
+          path: build/mac-videos/wine-videos.tar.gz
           if-no-files-found: error
   publish:
     needs: build
@@ -69,11 +70,11 @@ jobs:
           SHA: ${{ needs.build.outputs.sha }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::$TAG is released already, and a script may name its checksum: push a tag with a larger N"
+            echo "::error::$TAG is released already, and a launcher may name its checksum: push a tag with a larger N"
             exit 1
           fi
-          [ "$(sha256sum release/wine-videos.tar.xz | cut -d ' ' -f 1)" = "$SHA" ] ||
+          [ "$(sha256sum release/wine-videos.tar.gz | cut -d ' ' -f 1)" = "$SHA" ] ||
             { echo "::error::the archive is not the one that the build job built"; exit 1; }
-          gh release create "$TAG" release/wine-videos.tar.xz --verify-tag --latest=false \
+          gh release create "$TAG" release/wine-videos.tar.gz --verify-tag --latest=false \
             --title "Wine video module for plutonium-mac-aio ($TAG)" \
-            --notes "Wine's GStreamer module for plutonium-mac-aio's Wine, which Zombies Launcher's script for a Mac installs so that Black Ops III plays its videos. For launcher/mac.sh: videos_url=https://github.com/$GH_REPO/releases/download/$TAG/wine-videos.tar.xz and videos_sha=$SHA."
+            --notes "Wine's GStreamer module for plutonium-mac-aio's Wine, which Zombies Launcher installs on a Mac so that Black Ops III plays its videos. For launcher/boiii_mac.go: macVideosURL = \"https://github.com/$GH_REPO/releases/download/$TAG/wine-videos.tar.gz\" and macVideosSHA = \"$SHA\"."

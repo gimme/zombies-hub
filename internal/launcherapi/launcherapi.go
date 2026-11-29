@@ -130,7 +130,8 @@ const (
 
 // MacSetup is the file name, in a release, of the script that installs the launcher on a Mac and runs it there
 // (launcher/mac.sh). The room's page shows a Mac the line that fetches the script and runs it, for the player to
-// paste into Terminal.
+// paste into Terminal. It is also the name of the script's copy in the launcher's folder on a Mac. Each build of the
+// launcher has its release's script inside it, and puts that script in the copy's place (launcher/mac.go).
 const MacSetup = "zombies-launcher-mac.sh"
 
 // Tag returns the tag of the launcher's release of a version.
@@ -221,10 +222,11 @@ type Report struct {
 	// button ("Updating Plutonium"). It is "" when there is nothing to show.
 	Doing string `json:"doing,omitempty"`
 	// Setup is set when the launcher can't play because what installed it on the player's computer is older than the
-	// launcher needs: on a Mac, the script that runs it in Wine (launcher/mac.sh), which does not update itself as the
-	// launcher does. The launcher then ends, and Failed says so for a server that doesn't know this field. A server
-	// that does shows the line that installs the launcher again in the player's room, as it does for a launcher that
-	// it doesn't take, until the next report of a launcher of theirs.
+	// launcher needs: on a Mac, the script that runs it in Wine (launcher/mac.sh), or the setup that the script made,
+	// with the Wine that the launcher runs in. The launcher then ends, and Failed says so for a server that doesn't
+	// know this field. A server that does shows the line that installs the launcher again in the player's room, as it
+	// does for a launcher that it doesn't take, until the next report of a launcher of theirs. The launcher keeps the
+	// script up to date for its next run, but only the script's setup brings the Wine up to date.
 	Setup bool `json:"setup,omitempty"`
 }
 

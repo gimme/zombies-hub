@@ -50,7 +50,7 @@ var errNoSteam = errors.New("Black Ops III needs Steam on this PC: BOIII, which 
 // contacts no one: BOIII brings itself up to date as it starts.
 //
 // A PC's player installs Steam. On a Mac the launcher installs it itself, in the Wine prefix that it runs in, where
-// no player can (macSteam).
+// no player can (macSteam), and what the game's videos need there (haveVideos).
 func (la *launcher) haveBoiii(ctx context.Context, srv *server) error {
 	if la.steam != nil && !la.steam() {
 		if la.mac == "" {
@@ -60,6 +60,7 @@ func (la *launcher) haveBoiii(ctx context.Context, srv *server) error {
 			return err
 		}
 	}
+	la.haveVideos(ctx, srv)
 	if isFile(filepath.Join(la.boiii, boiii.Exe)) {
 		return nil
 	}

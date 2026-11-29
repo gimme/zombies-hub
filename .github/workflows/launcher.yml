@@ -12,7 +12,9 @@
 # maker's key, the repository's secret LAUNCHER_KEY (cmd/launcher-release). Only that step has the key. The release
 # also has the script that installs the launcher on a Mac and runs it there, launcher/mac.sh, as
 # zombies-launcher-mac.sh, and the launcher's icon for the app that the script makes, as zombies-launcher.png. The
-# room's page shows a Mac the line that fetches the script from the latest release.
+# room's page shows a Mac the line that fetches the script from the latest release. The build has the same script
+# inside it (launcher/mac.go: macScript), so the signed statement of the build covers it. Installed launchers on a
+# Mac put that script in place of their copy, and the script needs no signature of its own.
 #
 # The publish job publishes two releases on GitHub, each with the build (zombies-launcher-setup.exe), the statement
 # (zombies-launcher.sig), the Mac's script and the icon. Only that job may write to the repository. The first release
