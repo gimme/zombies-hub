@@ -260,8 +260,9 @@ func (h *web) serveLauncherCall(w http.ResponseWriter, r *http.Request) {
 		h.serveLauncherStopped(w, r)
 		return
 	}
-	if !h.lobby.afterStop(r) {
-		return // the late call of a launcher that stopped, which has gone
+	if h.lobby.justStopped(r) {
+		http.Error(w, "This player's launcher stopped a moment ago.", http.StatusServiceUnavailable)
+		return
 	}
 	l := h.lobby
 	what := strings.TrimPrefix(r.URL.Path, "/launcher/")
@@ -346,7 +347,7 @@ func (h *web) serveLauncherStarted(w http.ResponseWriter, r *http.Request) {
 // serveLauncherStopped answers POST /launcher/stopped, which a launcher sends as it ends because its player quit it,
 // or because it has to be installed again (launcherapi.Report: Setup). The player's room then says at once that no
 // launcher runs, and its button opens one again. A call that the launcher sent before, which reaches the server after
-// this one, doesn't bring it back (afterStop). A launcher that ends without the call, as one that was killed does,
+// this one, doesn't bring it back (justStopped). A launcher that ends without the call, as one that was killed does,
 // counts as running for launcherQuiet more. Like the call that says a launcher started, the server takes this one
 // from a launcher of any version.
 func (h *web) serveLauncherStopped(w http.ResponseWriter, r *http.Request) {
@@ -544,7 +545,7 @@ type launcherReport struct {
 	// (launcherQuit), until that call ends, or a launcher of theirs calls again.
 	quit bool
 	// stopped is when a launcher of the player's last said that it stopped (launcherQuit), until one says that it
-	// started (launcherStarted). A call that comes within launcherLate of it waits until then (afterStop).
+	// started (launcherStarted). A call that comes within launcherLate of it is refused (justStopped).
 	stopped time.Time
 	// copied is set once the launcher has said which of the maps' zones the player's game folder has (launcherHas),
 	// and has are those zones. A room on a map in another zone shows the player as missing the map (pcLacks). own is
@@ -555,37 +556,25 @@ type launcherReport struct {
 	own    bool
 }
 
-// launcherLate is how long after a launcher said that it stopped the server takes a call of its player's launcher to
-// be one that the launcher sent before that (afterStop). Such a call reached the server late: it went over another
-// connection than the one that said the launcher stopped, which the launcher sent as it gave the call up. It comes
-// within the moment that it takes to cross the network. Tests lower it.
-var launcherLate = 5 * time.Second
+// launcherLate is how long after a launcher said that it stopped the server refuses the calls of its player's
+// launchers (justStopped). Tests lower it.
+var launcherLate = 2 * time.Second
 
-// afterStop waits until launcherLate has passed since a launcher of the player's said that it stopped, for a call
-// that comes before that, and reports whether the call is there still. A call that the launcher which stopped sent
-// before it stopped is not: the launcher has gone, and so has its connection. Without the wait, the call would count
-// as one of a running launcher, and the player's room would show it as running for launcherQuiet more. A call of
-// another launcher of the player's, on another computer, is there still, and is taken then. A launcher that starts
-// says so first (launcherStarted), and its calls don't wait.
-func (l *lobby) afterStop(r *http.Request) bool {
+// justStopped reports whether a launcher of the player's said that it stopped less than launcherLate ago. A call that
+// comes then is most likely one that the launcher sent before it stopped, and gave up as it stopped. It went over
+// another connection than the call that said the launcher stopped, and reached the server after that one. The server
+// refuses it, or it would count as a call of a running launcher, and the player's room would show the launcher as
+// running for launcherQuiet more. Such a call comes within the moment that it takes to cross the network, with time
+// for a lost packet to be sent again.
+//
+// A launcher that starts says so first (launcherStarted), which ends the moment: its calls are taken at once. Another
+// launcher of the player's, on another computer, asks again a little later, as after any call that failed, and is
+// taken once the moment is over.
+func (l *lobby) justStopped(r *http.Request) bool {
 	l.mu.Lock()
-	var wait time.Duration
-	if p := l.launcherOf(r); p != nil && !p.launcher.stopped.IsZero() {
-		wait = time.Until(p.launcher.stopped.Add(launcherLate))
-	}
-	l.mu.Unlock()
-	if wait <= 0 {
-		return true
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return true
-	case <-r.Context().Done():
-	case <-l.ctx.Done():
-	}
-	return false
+	defer l.mu.Unlock()
+	p := l.launcherOf(r)
+	return p != nil && !p.launcher.stopped.IsZero() && time.Since(p.launcher.stopped) < launcherLate
 }
 
 // launcherQuiet is how long a launcher may have no call open, and make none, before the server considers it stopped.
