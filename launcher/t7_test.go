@@ -387,6 +387,9 @@ func TestBoiiiDownloadsByMap(t *testing.T) {
 	if !strings.Contains(tl.out.String(), "Downloading 6 of the game's 6 files") {
 		t.Errorf("what the launcher said of the download:\n%s", tl.out)
 	}
+	if !strings.HasSuffix(tl.out.String(), "Black Ops III was closed.\n") {
+		t.Errorf("the launcher didn't say last that the game was closed:\n%s", tl.out)
+	}
 	// the next room's map, and a file of the first map that the server has another of since: both, and nothing else
 	l.mu.Lock()
 	l.play.Needs = "zone/zm_tomb.ff"

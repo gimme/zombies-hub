@@ -917,6 +917,15 @@ func (l *lobby) launcherSweep(p *player) {
 		}
 	}
 	if p.launcher.held == 0 && !p.launcher.seen.IsZero() && time.Since(p.launcher.seen) >= launcherQuiet {
+		// A launcher rests once its player has been in no room of its games for a while (launcher/main.go: idle). In
+		// such a room, one that goes quiet was closed without a word, as a crash closes it, or lost the server.
+		if r := p.room; r != nil && pcTitle(titleOf(r.mapName)) {
+			log.Printf("server: %s's launcher went quiet in room %s without saying that it stopped: it was closed, "+
+				"or lost the connection to the server", p.asked, r.code)
+		} else {
+			log.Printf("server: %s's launcher went quiet, while they are in no Black Ops II or III room: it rests, or was "+
+				"closed", p.asked)
+		}
 		l.launcherGone(p)
 	}
 	if !p.launcher.Running || time.Since(p.launcher.at) < launcherQuiet {

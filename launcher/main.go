@@ -70,6 +70,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	_ "embed"
@@ -363,6 +364,30 @@ func (b both) Write(p []byte) (int, error) {
 	b.screen.Write(p)
 	b.file.Write(p)
 	return len(p), nil
+}
+
+// timed writes to the log file with the time of day before each line that has something on it, so that the log says
+// when the launcher did what: a launcher that stays appends a run to it hours after the last. Each run's first line
+// has the date (play).
+type timed struct {
+	w   io.Writer
+	mid bool // the last write ended within a line
+}
+
+func (t *timed) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, '\n') + 1
+		if i == 0 {
+			i = len(p)
+		}
+		if !t.mid && p[0] != '\n' {
+			io.WriteString(t.w, time.Now().Format("15:04:05 "))
+		}
+		t.w.Write(p[:i])
+		t.mid, p = p[i-1] != '\n', p[i:]
+	}
+	return n, nil
 }
 
 // ask prints a question and returns the player's answer, trimmed. It returns "" when no one is there to answer.
@@ -666,7 +691,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 		if f, err := os.OpenFile(filepath.Join(la.home, "launcher.log"), os.O_CREATE|os.O_WRONLY|keep, 0o644); err == nil {
 			la.logged = la.stays
 			screen := la.out
-			la.out = both{screen, f}
+			la.out = both{screen, &timed{w: f}}
 			closeLog = func() {
 				la.out = screen
 				f.Close()
@@ -1404,6 +1429,9 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 		typed, tries = time.Time{}, 0
 		status, begun = launching, time.Now() // also after "Updating Plutonium", which launch may have reported
 		la.doing(ctx, srv, status)
+	}
+	if !g.running() {
+		la.say("%s was closed.", t.name)
 	}
 	if to != nil {
 		la.left = to.ID

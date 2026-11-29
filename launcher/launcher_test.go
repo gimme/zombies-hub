@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -200,6 +201,24 @@ func (c *cutWriter) Write(p []byte) (int, error) {
 		return n, errors.New("cut")
 	}
 	return n, nil
+}
+
+// The launcher's log has the time of day before each line that says something, also one that comes in parts.
+func TestLogIsTimed(t *testing.T) {
+	var file bytes.Buffer
+	w := &timed{w: &file}
+	io.WriteString(w, "first\n\nsecond, ")
+	io.WriteString(w, "in two parts\nthird\n")
+	lines := strings.Split(strings.TrimSuffix(file.String(), "\n"), "\n")
+	at := regexp.MustCompile(`^\d\d:\d\d:\d\d `)
+	if len(lines) != 4 || lines[1] != "" {
+		t.Fatalf("the log: %q", file.String())
+	}
+	for i, want := range []string{"first", "", "second, in two parts", "third"} {
+		if got := at.ReplaceAllString(lines[i], ""); got != want || (want != "") != at.MatchString(lines[i]) {
+			t.Errorf("line %d: %q", i, lines[i])
+		}
+	}
 }
 
 // started is what the launcher started: the program, its command line, and its folder.

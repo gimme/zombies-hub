@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -319,6 +320,57 @@ func TestLauncherStopped(t *testing.T) {
 	}
 	if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/stopped", "0123456789abcdef", ""); rsp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("the launcher of a key the server doesn't know, stopped: %s", rsp.Status)
+	}
+}
+
+// The log says that a player's launcher started when it was not running, or another version of it runs in its place,
+// and not again at each of its tries, as when its player's room goes over to another game. It says so too of a
+// launcher that went quiet without saying that it stopped: in a room of its games, it was closed or lost the server.
+func TestLauncherLog(t *testing.T) {
+	var logged syncBuffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	l, _ := t6Lobby(t)
+	h := &web{lobby: l, publicPort: 4000}
+	ann := l.hello("", "Ann")
+	started := func(version string) {
+		t.Helper()
+		if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/started", ann.Key, "", launcherapi.VersionHeader, version); rsp.StatusCode != http.StatusOK {
+			t.Fatalf("started: %s", rsp.Status)
+		}
+	}
+	count := func(line string) int { return strings.Count(logged.String(), line) }
+	started("5")
+	playOf(t, h, ann.Key)
+	started("5")
+	started("5")
+	if n := count(`Ann's launcher started (version "5")`); n != 1 {
+		t.Errorf("a launcher that started once, with three tries: logged %d times\n%s", n, logged.String())
+	}
+	started("6")
+	if n := count(`Ann's launcher started (version "6")`); n != 1 {
+		t.Errorf("another version in its place: logged %d times\n%s", n, logged.String())
+	}
+	quiet := func() {
+		t.Helper()
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		p := l.playerOf(ann.Token)
+		p.launcher.seen = time.Now().Add(-launcherQuiet)
+		l.launcherSweep(p)
+	}
+	quiet()
+	if n := count("Ann's launcher went quiet, while they are in no Black Ops II or III room: it rests"); n != 1 {
+		t.Errorf("a launcher that rests: logged %d times\n%s", n, logged.String())
+	}
+	do(l, ann.Token, "create", "map", "zm_standard_town")
+	started("6")
+	if n := count(`Ann's launcher started (version "6")`); n != 2 {
+		t.Errorf("the launcher, started again once it was taken as stopped: logged %d times\n%s", n, logged.String())
+	}
+	quiet()
+	if n := count("Ann's launcher went quiet in room "); n != 1 || count("went quiet") != 2 {
+		t.Errorf("a launcher that went quiet in a Black Ops II room: logged %d times\n%s", n, logged.String())
 	}
 }
 
