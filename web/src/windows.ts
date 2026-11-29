@@ -160,9 +160,12 @@ export function launcherStep(doing: string): string {
  * leaves the button to its view: no launcher runs and none starts, the launcher's last try failed, or the launcher
  * has the PC ready.
  *
- * With launches, the button is also the one that launches the game, as Play local's is: it then says the launcher's
- * step while the PC is ready too, which is the game that launches. A room has a button of its own for that
- * (room.ts: showLaunch), and its main button is the room's again once the PC is ready.
+ * With launches, the button is also the one that launches the game, as Play local's is: it is then off while the PC
+ * is ready too, for as long as the launcher is at a step, which is the game that launches. A step that the button
+ * doesn't say yet (launcherStep) has it off all the same, saying what it says of a launcher at no step: the PC is
+ * ready a moment before the launcher says that the game launches, and the button would be Launch game between the
+ * two. A room has a button of its own for that (room.ts: showLaunch), and its main button is the room's again once
+ * the PC is ready.
  */
 export function launcherSays(v: View, launches: boolean): MainButton | null {
   const you = v.you;
@@ -170,10 +173,11 @@ export function launcherSays(v: View, launches: boolean): MainButton | null {
   if (you.launcherFailed) return null;
   // A page that can't reach its server hears nothing of the launcher: its button says that the game starts.
   if (!you.launcher) return launcherOpening ? says(offline ? 'Starting...' : 'Connecting...') : null;
-  if (you.launcherDownloading) return says(`Downloading · ${Math.floor((you.launcherGot || 0) * 100)}%`);
+  // The step goes as a download begins, which a launcher reports at no step: the step after it is a new one.
   const doing = launcherStep(you.launcherDoing || '');
-  if (!you.launcherReady) return says((doing || 'Connecting') + '...');
-  return launches && doing ? says(doing + '...') : null;
+  if (you.launcherDownloading) return says(`Downloading · ${Math.floor((you.launcherGot || 0) * 100)}%`);
+  const busy = !you.launcherReady || (launches && !!you.launcherDoing);
+  return busy ? says((doing || 'Connecting') + '...') : null;
 }
 
 /**

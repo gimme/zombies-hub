@@ -286,9 +286,10 @@ function showLaunch(v: View, room: Room): void {
   else if (!v.you.launcher || !v.you.launcherReady || v.you.launcherFailed) {
     m = off('Launch game', 'Connect the launcher first, with the button above: it starts the game.');
   } else if (mine && mine.missing) m = off('Launch game', "Your copy of the game doesn't have this map.");
-  else {
-    const doing = launcherStep(v.you.launcherDoing || '');
-    if (doing) m = off(doing + '...', '');
+  else if (v.you.launcherDoing) {
+    // a step that the button doesn't say yet (windows.ts: launcherStep) has it off all the same
+    const doing = launcherStep(v.you.launcherDoing);
+    m = off(doing ? doing + '...' : 'Launch game', '');
   }
   setButton(b, m);
 }

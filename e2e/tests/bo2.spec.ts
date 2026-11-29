@@ -326,6 +326,25 @@ test("Play local starts Black Ops II on the player's PC, and says what the launc
   expect((await launcher('/launcher/files', {})).status).toBe(200);
   await expect(ann.locator('#playalone')).toHaveText('Launch game');
   await expect(ann.locator('#playalone')).not.toHaveAttribute('aria-disabled', 'true');
+  // A press of Launch game, for a launcher that runs: the launcher checks the files, has the PC ready, and then says
+  // that the game launches (launcher/main.go: alone). The button is off from the first of it to the last, though it
+  // says a step only once the launcher has been at it for a moment, and the PC is ready before the game launches.
+  await ann.evaluate(() => {
+    const b = document.getElementById('playalone') as HTMLElement;
+    const w = window as unknown as { said: string[] };
+    w.said = [];
+    new MutationObserver(() => w.said.push(b.getAttribute('aria-disabled') === 'true' ? 'off' : b.textContent || ''))
+      .observe(b, { childList: true, characterData: true, subtree: true, attributes: true });
+  });
+  expect((await fetch(server.url + '/launcher/play', { headers })).status).toBe(200); // not ready
+  await expect(ann.locator('#playalone')).toHaveText('Connecting...');
+  expect((await launcher('/launcher/files', { doing: 'Checking files' })).status).toBe(200);
+  expect((await ready()).status).toBe(200);
+  expect((await launcher('/launcher/files', { doing: 'Launching the game' })).status).toBe(200);
+  await expect(ann.locator('#playalone')).toHaveText('Launching the game...');
+  expect(await ann.evaluate(() => (window as unknown as { said: string[] }).said)).not.toContain('Launch game');
+  expect((await launcher('/launcher/files', {})).status).toBe(200);
+  await expect(ann.locator('#playalone')).toHaveText('Launch game');
   // a try that failed: the page says why, and the button tries again
   expect((await launcher('/launcher/files', { failed: "Couldn't find Black Ops II on this PC." })).status).toBe(200);
   await expect(ann.locator('#solonote')).toHaveText("Couldn't find Black Ops II on this PC.");
