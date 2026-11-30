@@ -9,7 +9,7 @@ import type { Room, View, You } from './api';
 import type { MainButton } from './controls';
 import { canRun } from './engine';
 import { launcherLink } from './link';
-import { me, offline, page, view } from './lobby';
+import { act, me, offline, page, view } from './lobby';
 import { params } from './params';
 import { served } from './server';
 import { store } from './storage';
@@ -252,6 +252,12 @@ let stopWatching = (): void => {};
  * one that ran already (launcherSeen), or until nothing more can follow the click. Where nothing followed it at all,
  * the room then shows the line that installs the launcher (launcherMissed).
  *
+ * The link only starts the launcher. Where the server says that a launcher of the player's runs, the page sends it
+ * the click through the server instead (POST /lobby/press), which hands it on in the answer to the launcher's call
+ * (internal/launcherapi: Press). The browser then asks nothing, and no second launcher starts to pass the click on,
+ * which takes seconds on a Mac. The launcher keeps that call open while a page of the player's is open, and says when
+ * it rests, so the page knows when its next click needs the link.
+ *
  * With solo, the link asks the launcher to start a game for the player alone, under their name: the game of, with
  * the map of it that the link names (a room's Launch game names the room's). A page that can't reach its server sends
  * no key: the launcher then calls no server, and plays from what the PC has
@@ -280,6 +286,28 @@ export function openLauncher(solo = false, of = '', map = '', get = false): void
     location.assign(link);
     return;
   }
+  if (view && view.you.launcher) {
+    // Nothing more is expected of the click once the launcher has had time to show itself, or the server refused it.
+    const over = () => {
+      stopWatching();
+      launcherOpening = false;
+      page.redraw();
+    };
+    const timer = window.setTimeout(over, LAUNCHER_ANSWERED);
+    stopWatching = () => clearTimeout(timer);
+    launcherOpening = true;
+    page.redraw();
+    void act('press', { solo, title: of, map, get }).then((took) => took || over());
+    return;
+  }
+  follow(link);
+}
+
+/**
+ * Opens the launcher's link (openLauncher), and watches for what follows the click: the launcher shows itself, the
+ * browser asks whether to open it, or nothing happens.
+ */
+function follow(link: string): void {
   let asked = false; // the browser asked whether to open the launcher, or another window took the focus
   let limit = 0;
   // Nothing more is expected of the click: the button is as it was before it.

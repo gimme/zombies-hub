@@ -163,13 +163,13 @@ test("a launcher too old for the server is turned away, and the room links to th
     expect(rsp.status).toBe(426);
     expect(await rsp.text()).toContain('dev build');
     // a launcher that the server takes, of its lowest version (launcherapi.MinVersion): the room says no more of it
-    rsp = await call('1');
+    rsp = await call('6');
     expect(rsp.status).toBe(200);
     await expect(ann.locator('#pcget')).toBeHidden();
     await expect(ann.locator('#ready')).toHaveText('Connecting...');
     // the button says what the launcher does once the launcher has been at it for a moment
     const doing = await fetch(server.url + '/launcher/files', {
-      method: 'POST', headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '1' },
+      method: 'POST', headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '6' },
       body: JSON.stringify({ doing: 'Checking files' }),
     });
     expect(doing.status).toBe(200);
@@ -238,7 +238,7 @@ test('a Mac is shown the line that installs the launcher from Terminal', async (
   await expect(ann.locator('#playbat')).toHaveText(/ [0-9a-f]{16}$/);
   const key = ((await ann.locator('#playbat').textContent()) || '').split(' ').pop();
   const launcher = (path: string, body?: object) => fetch(server.url + path, {
-    method: 'POST', headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '1' },
+    method: 'POST', headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '6' },
     body: body && JSON.stringify(body),
   });
   expect((await launcher('/launcher/started')).status).toBe(200);
@@ -309,7 +309,7 @@ test("Play local starts Black Ops II on the player's PC, and says what the launc
   // launcher has the PC ready, the button launches the game.
   await expect(ann.locator('#playbat')).toHaveText(/ [0-9a-f]{16}$/);
   const key = ((await ann.locator('#playbat').textContent()) || '').split(' ').pop();
-  const headers = { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '1' };
+  const headers = { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '6' };
   const launcher = (path: string, body?: object) =>
     fetch(server.url + path, { method: 'POST', headers, body: body && JSON.stringify(body) });
   const ready = () => fetch(server.url + '/launcher/play?ready=1', { headers });
@@ -526,7 +526,7 @@ async function onOrigins(server: { url: string }, ann: Page): Promise<(has: stri
   const key = ((await ann.locator('#playbat').textContent()) || '').split(' ').pop();
   return async (has) => (await fetch(server.url + '/launcher/play?ready=1&' +
     (has === null ? 'none=1' : 'has=' + encodeURIComponent(has)), {
-    headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '1' },
+    headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '6' },
   })).status;
 }
 

@@ -57,10 +57,13 @@
 //     player's game joins the room's next game from its menu, and the room's game again when the player asks: the
 //     launcher types the line that connects it into the game's console (rejoin). When the game can't join that way,
 //     the launcher restarts it (stay).
+//   - takes the player's later presses of the page's buttons from the server, in the answers to its open call
+//     (pressedOnPage). The page then opens no link, and no second launcher starts to pass a press on.
 //   - after a try that failed, waits for the player to press the room's button, which then says Try again. It does
 //     not try again by itself (idle).
-//   - closes its call to the server five minutes after the player left their last Black Ops II room. It then stays
-//     in the tray and sends nothing, until the player presses Connect in a room again (idle).
+//   - closes its call to the server once the player has had no page of the server open, and been in no Black Ops II
+//     or III room, for five minutes. It says so, then stays in the tray and sends nothing, until the player presses
+//     Connect again (idle).
 //
 // The launcher is built without a console window of its own (-H=windowsgui, .github/workflows/launcher.yml).
 // Installing and uninstalling show nothing but a message box at their end, or for a question. A link's run has no
@@ -111,10 +114,10 @@ type launcher struct {
 	// program is the player's game, which the launcher stays with (stay).
 	start func(exe, commandLine, dir string) (game, error)
 	// pressed gets a value each time the player asks to join again with the room's button, or, in no room, asks the
-	// lobby's Play local for a title or a map of it (link). The button opens a link. That link starts another
-	// launcher, which finds this launcher running, signals it, and ends (main). solos gets a value each time the
-	// player asks to play alone, with Launch game, in the same way.
-	pressed, solos <-chan struct{}
+	// lobby's Play local for a title or a map of it (link). While the launcher runs, the page sends the press to the
+	// server, which hands it to the launcher (pressedOnPage). Otherwise the button opens a link. That link starts another launcher, which finds this launcher running, signals it, and ends (main).
+	// solos gets a value each time the player asks to play alone, with Launch game, in the same way.
+	pressed, solos chan struct{}
 	// chosen gets a value when the player chooses a game's folder in the tray's menu (chooseFolder). A run that waits
 	// then ends, and the next one looks at the game files again, and tells the server what the PC has now. It holds
 	// one value, and the menu drops one more.
@@ -164,8 +167,9 @@ type launcher struct {
 	// joinEvery is how long a game of Black Ops II is given to get into a room's game before the launcher has it ask
 	// again (stayWith); 0 for the default, ten seconds.
 	joinEvery time.Duration
-	// away is how long the launcher keeps its call to the server open with nothing to do: its player is in no Black
-	// Ops II room, or the server can't be reached. After that it rests (idle). 0 for no limit.
+	// away is how long the launcher keeps its call to the server open with nothing to do: its player has no page of
+	// the server open and is in no room of its titles, or the server can't be reached. After that it rests (idle). 0
+	// for no limit.
 	away  time.Duration
 	poll  time.Duration // between two calls to a server that does not hold calls (server.poll); 0 for the default
 	retry time.Duration // before a download's next try, and as long again for each try that received nothing
@@ -263,7 +267,7 @@ func main() {
 	// asks to join again, and ends with no window. Two players on one PC each have a launcher.
 	local, err := os.UserCacheDir() // %LOCALAPPDATA%
 	var turn func()
-	var pressed, solos <-chan struct{}
+	var pressed, solos chan struct{}
 	if link {
 		// Record that a launcher runs, until the program ends. Uninstalling checks for it (launchers).
 		mark()
@@ -482,6 +486,7 @@ func (la *launcher) link(ctx context.Context, url string) int {
 func (la *launcher) open(ctx context.Context, l link) (srv *server, stop func()) {
 	srv = newServer(l, la.client)
 	srv.version = la.version
+	srv.pressed = func(p launcherapi.Press) { la.pressedOnPage(l, p) }
 	if la.poll > 0 {
 		srv.poll = la.poll
 	}
@@ -504,6 +509,26 @@ func (la *launcher) open(ctx context.Context, l link) (srv *server, stop func())
 	}
 }
 
+// pressedOnPage takes a press of a button of the player's page that the server handed to the launcher of the link l
+// (server.took), as the launcher takes a press whose link started another launcher (main): the note of what the
+// press asks for, then the signal (pressed, solos). A press that names a title or a map as no link may is dropped,
+// as such a link is (parseLink).
+func (la *launcher) pressedOnPage(l link, p launcherapi.Press) {
+	if !linkWord.MatchString(p.Of) || !linkWord.MatchString(p.Map) {
+		return
+	}
+	l.solo, l.of, l.mapName, l.get = p.Solo, p.Of, p.Map, p.Get
+	notePress(la.home, l)
+	signal := la.pressed
+	if p.Solo {
+		signal = la.solos
+	}
+	select {
+	case signal <- struct{}{}:
+	default: // a press is waiting already
+	}
+}
+
 // serve is a link's run for a launcher that stays. It plays the link (play), then waits in the tray for its player's
 // next game on the link's server, and plays again. It has no window, so it reports what goes wrong to the server,
 // which shows it in the player's page (launcherapi.Report). It ends when the player quits it from the tray, when
@@ -513,10 +538,10 @@ func (la *launcher) open(ctx context.Context, l link) (srv *server, stop func())
 // player quits it, or the script is too old, it tells the server so (server.bye), and the room's button opens a
 // launcher again at once.
 //
-// While its player is in a Black Ops II room, it has one call open to the server (open). While nothing changes for
-// its player, it does nothing else: it makes no call on a timer, to the server or to Plutonium. Once its player has
-// been in no Black Ops II room for a while (away), it closes the call and sends nothing until the player presses a
-// room's button again (idle).
+// While its player is in a Black Ops II or III room, or has a page of the server open, it has one call open to the
+// server (open). While nothing changes for its player, it does nothing else: it makes no call on a timer, to the
+// server or to Plutonium. Once its player has had neither for a while (away), it closes the call and sends nothing
+// until the player presses a button of the page again (idle).
 func (la *launcher) serve(ctx context.Context, url string) int {
 	l, err := parseLink(url)
 	if err != nil {
@@ -530,7 +555,7 @@ func (la *launcher) serve(ctx context.Context, url string) int {
 	defer func() {
 		stop()
 		if (ctx.Err() != nil || setup) && !la.handed {
-			srv.bye()
+			srv.bye(false)
 		}
 	}()
 	if la.tray != nil {
@@ -613,18 +638,22 @@ func (la *launcher) renew(ctx context.Context, url string, files, giveUp func())
 // launcher is to end, because the player quit it, or the server no longer knows the player or doesn't take this
 // launcher.
 //
-// When the player has been in no Black Ops II room for away, or the server could not be reached for as long, the
-// launcher rests: it closes its call to the server (server.rest) and sends nothing more. The server then takes the
-// launcher as stopped, and a room's button says Connect. A press of that button wakes the launcher, like any
-// other press.
+// When the player has had no page of the server open, and been in no Black Ops II or III room, for away, or the
+// server could not be reached for as long, the launcher rests: it closes its call to the server, says that it rests
+// (server.rest), and sends nothing more. A room's button then says Connect. A press of that button opens a link,
+// which wakes the launcher. While a page of the player's is open, the launcher keeps its call open for the presses of
+// the page's buttons, which the answers to it carry (pressedOnPage).
 func (la *launcher) idle(ctx context.Context, srv *server) (again, solo bool) {
 	srv.setReady(la.prepared)
-	var since time.Time // when the launcher began to have nothing to do, or zero when its player is in a room
+	// since is when the launcher began to have nothing to do, or zero while its player is in a room or has a page open
+	var since time.Time
 	for {
 		play, next, err := srv.latest()
 		switch {
 		case ends(err):
 			return false, false
+		case err == nil && play != nil && play.Room == "" && play.Page:
+			since = time.Time{} // the launcher listens for the presses of the page's buttons (pressedOnPage)
 		case err != nil || play == nil || play.Room == "":
 			if since.IsZero() {
 				since = time.Now()

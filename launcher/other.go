@@ -36,7 +36,9 @@ func ownDesktop() {}
 
 func standInDecoder(on bool) error { return errWindows }
 
-func presses(id string) (join, solo <-chan struct{}) { return nil, nil }
+func presses(id string) (join, solo chan struct{}) {
+	return make(chan struct{}, 1), make(chan struct{}, 1)
+}
 
 func press(id string, solo bool) {}
 

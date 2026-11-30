@@ -351,7 +351,8 @@ func (p *process) leave() error { return p.join(leaveLine) }
 // presses returns two channels, each of which gets a value each time the player asks something of their launcher (id)
 // while it runs: join, to join again (the room's button), and solo, to play alone (the lobby's Play local). Each
 // waits for a Windows event. The launcher that another link of theirs starts sets the event (press) before it ends.
-func presses(id string) (join, solo <-chan struct{}) {
+// The launcher sends on them too, for a press that the server hands it (pressedOnPage).
+func presses(id string) (join, solo chan struct{}) {
 	return pressesOf(id, "join"), pressesOf(id, "solo")
 }
 
@@ -363,7 +364,7 @@ func press(id string, solo bool) {
 	}
 }
 
-func pressesOf(id, what string) <-chan struct{} {
+func pressesOf(id, what string) chan struct{} {
 	ch := make(chan struct{}, 1)
 	name, err := windows.UTF16PtrFromString(`Local\zombies-launcher-` + id + `-` + what)
 	if err != nil {

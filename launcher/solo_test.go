@@ -208,3 +208,52 @@ func TestAloneFromTheTray(t *testing.T) {
 		t.Fatal("the launcher did not end as it was quit")
 	}
 }
+
+// A press of the page's Launch game that the server hands to the launcher, in the answer to its call, starts the game
+// as the press of a link does, with the note of what the press asked for. The launcher takes each press once, and says
+// in its next calls that it took it.
+func TestPressFromTheServer(t *testing.T) {
+	l := newFakeServer(t)
+	l.play = launcherapi.Play{Player: "Ann"}
+	tl := newTestLauncher(t, "")
+	ownCopy(t, tl)
+	starts := &atomic.Int32{}
+	tl.start = func(exe, line, dir string) (game, error) {
+		g := &fakeGame{}
+		g.open.Store(true)
+		starts.Add(1)
+		return g, nil
+	}
+	tl.stays = true
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() { done <- tl.run(ctx, []string{l.link()}) }()
+	eventually(t, "the launcher got the PC ready", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.ready) > 0 && l.ready[len(l.ready)-1]
+	})
+	l.mu.Lock()
+	l.play.Press = &launcherapi.Press{ID: "now", Solo: true, Of: "t6"}
+	l.mu.Unlock()
+	eventually(t, "the game started alone", func() bool { return starts.Load() == 1 })
+	link, _ := parseLink(l.link())
+	if p, noted := pressed(tl.home, link, true); !noted || p != (notedPress{of: "t6"}) {
+		t.Errorf("the note of the press: %+v, %v", p, noted)
+	}
+	eventually(t, "a call said that the launcher took the press", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.took) > 0 && l.took[len(l.took)-1] == "now"
+	})
+	time.Sleep(50 * time.Millisecond) // answers that still carry the press
+	if n := starts.Load(); n != 1 {
+		t.Errorf("one press started %d games", n)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the launcher did not end as it was quit")
+	}
+}

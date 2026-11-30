@@ -323,6 +323,95 @@ func TestLauncherStopped(t *testing.T) {
 	}
 }
 
+// A press of a button of the player's page reaches their launcher through the server while the launcher runs: the
+// call that the server holds answers with the press, as does each call after it, until a call says that the launcher
+// took the press. A press names a game that a PC plays, and a map of that game. With no launcher running, the press is
+// refused, and the page opens the link. The answer says whether a page of the player's is open, for which the
+// launcher keeps its call open. One that rests says so, and no longer counts as running.
+func TestLauncherPress(t *testing.T) {
+	l, _ := t6Lobby(t)
+	h := &web{lobby: l, publicPort: 4000}
+	ann := l.hello("", "Ann")
+	press := func(args ...string) string { return do(l, ann.Token, "press", args...) }
+	if err := press("solo", "true", "title", "t6"); err != errNoListener.Error() {
+		t.Errorf("a press with no launcher: %q", err)
+	}
+	first := playOf(t, h, ann.Key)
+	if first.Press != nil || first.Page {
+		t.Errorf("an answer before any press, with no page open: %+v", first)
+	}
+	pagesOpen(l, ann.Token)
+	if !playOf(t, h, ann.Key).Page {
+		t.Error("the answer with a page open does not say so")
+	}
+	// a press reaches the call that the server holds
+	answer := make(chan launcherapi.Play, 1)
+	seen := playOf(t, h, ann.Key).Version
+	go func() {
+		_, body := asLauncher(h, http.MethodGet, "/launcher/play?seen="+seen, ann.Key, "")
+		var play launcherapi.Play
+		json.Unmarshal([]byte(body), &play)
+		answer <- play
+	}()
+	waitFor(t, "the server holds the call", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.playerOf(ann.Token).launcher.held == 1
+	})
+	for _, bad := range [][]string{{"title", "t5"}, {"title", "t6", "map", "zombie_theater"}, {"title", "t6", "map", "nowhere"}} {
+		if err := press(bad...); err == "" || err == errNoListener.Error() {
+			t.Errorf("a press of %q: %q", bad, err)
+		}
+	}
+	if err := press("title", "t6", "map", "zm_standard_town", "get", "true"); err != "" {
+		t.Fatalf("a press while the server holds a call: %q", err)
+	}
+	var pressed *launcherapi.Press
+	select {
+	case play := <-answer:
+		if pressed = play.Press; pressed == nil || pressed.ID == "" ||
+			*pressed != (launcherapi.Press{ID: pressed.ID, Of: "t6", Map: "zm_standard_town", Get: true}) {
+			t.Fatalf("the held call's answer to a press: %+v", play.Press)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held call was not answered with the press")
+	}
+	// the answers carry it until a call says that the launcher took it
+	if again := playOf(t, h, ann.Key).Press; again == nil || *again != *pressed {
+		t.Errorf("the answer after the press: %+v, after %+v", again, pressed)
+	}
+	if _, body := asLauncher(h, http.MethodGet, "/launcher/play?took="+pressed.ID, ann.Key, ""); strings.Contains(body, `"press"`) {
+		t.Errorf("the answer to a launcher that took the press: %s", body)
+	}
+	if again := playOf(t, h, ann.Key).Press; again != nil {
+		t.Errorf("the answer after the launcher took the press: %+v", again)
+	}
+	// a press while no call is held, as between two of them, comes with the launcher's next call; a second press is
+	// another one, also with what the first said
+	if err := press("title", "t6", "map", "zm_standard_town", "get", "true"); err != "" {
+		t.Fatalf("a press between two calls: %q", err)
+	}
+	if again := playOf(t, h, ann.Key).Press; again == nil || again.ID == pressed.ID || !again.Get {
+		t.Errorf("the answer after a second press: %+v, after %+v", again, pressed)
+	}
+	// a launcher that rests says so, and took the press that it had not with it
+	if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/stopped?rest=1", ann.Key, ""); rsp.StatusCode != http.StatusOK {
+		t.Fatalf("rests: %s", rsp.Status)
+	}
+	if l.viewOf(ann.Token).You.Launcher {
+		t.Error("a launcher that rests counts as running")
+	}
+	if err := press("solo", "true", "title", "t6"); err != errNoListener.Error() {
+		t.Errorf("a press for a launcher that rests: %q", err)
+	}
+	if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/started", ann.Key, ""); rsp.StatusCode != http.StatusOK {
+		t.Fatalf("started: %s", rsp.Status)
+	}
+	if play := playOf(t, h, ann.Key); play.Press != nil {
+		t.Errorf("the first answer to a launcher that runs again: %+v", play.Press)
+	}
+}
+
 // The log says that a player's launcher started when it was not running, or another version of it runs in its place,
 // and not again at each of its tries, as when its player's room goes over to another game. It says so too of a
 // launcher that went quiet without saying that it stopped: in a room of its games, it was closed or lost the server.
@@ -789,19 +878,23 @@ func TestLauncherTitles(t *testing.T) {
 		t.Errorf("the titles, to a launcher: %+v", play)
 	}
 	// a launcher from before the launcher started Black Ops III is taken in a T6 room, and when it asks of T6, and
-	// refused in a T7 room, and when it asks of T7: its room then says that it is too old
+	// refused in a T7 room, and when it asks of T7: its room then says that it is too old. While the server takes no
+	// launcher that old at all (launcherapi.MinVersion), there is no such launcher to try.
 	do(l, a, "create", "map", "zm_standard_town")
-	if status, play := asked("/launcher/play", old); status != http.StatusOK || play.Of != t6 || play.Room == "" ||
-		!slices.Equal(play.Zones, want[t6].Zones) {
-		t.Errorf("an older launcher, in a T6 room: %d, %+v", status, play)
+	older := launcherapi.MinVersionOf(t7) > launcherapi.MinVersion
+	if older {
+		if status, play := asked("/launcher/play", old); status != http.StatusOK || play.Of != t6 || play.Room == "" ||
+			!slices.Equal(play.Zones, want[t6].Zones) {
+			t.Errorf("an older launcher, in a T6 room: %d, %+v", status, play)
+		}
+		if status, _ := asked("/launcher/play?of=t7", old); status != http.StatusUpgradeRequired {
+			t.Errorf("an older launcher that asks of T7: %d", status)
+		}
+		if status, _ := asked("/launcher/t7/files", old); status != http.StatusUpgradeRequired {
+			t.Errorf("T7's game files, to an older launcher: %d", status)
+		}
+		asked("/launcher/play", old) // the launcher is taken again
 	}
-	if status, _ := asked("/launcher/play?of=t7", old); status != http.StatusUpgradeRequired {
-		t.Errorf("an older launcher that asks of T7: %d", status)
-	}
-	if status, _ := asked("/launcher/t7/files", old); status != http.StatusUpgradeRequired {
-		t.Errorf("T7's game files, to an older launcher: %d", status)
-	}
-	asked("/launcher/play", old) // the launcher is taken again
 	do(l, a, "room", "title", t7, "map", "zm_tomb")
 	if status, _ := asked("/launcher/play", old); status != http.StatusUpgradeRequired || !l.viewOf(a).You.LauncherOld {
 		t.Errorf("an older launcher, in a T7 room: %d, old %v", status, l.viewOf(a).You.LauncherOld)

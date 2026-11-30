@@ -8,7 +8,7 @@ import { expect, gameFiles, test } from '../fixtures';
 test.use({ serverArgs: async ({}, use) => use(['-game-dir', gameFiles('game-t7'), '-download-rate', 'unlimited']) });
 
 /** The calls of a player's launcher to the server, by the player's key, as a launcher of a version makes them. */
-async function launcherOf(server: { url: string }, page: Page, version = '4') {
+async function launcherOf(server: { url: string }, page: Page, version = '6') {
   await expect(page.locator('#playbat')).toHaveText(/ [0-9a-f]{16}$/);
   const key = ((await page.locator('#playbat').textContent()) || '').split(' ').pop();
   const headers = { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': version };
@@ -32,6 +32,9 @@ async function launcherOf(server: { url: string }, page: Page, version = '4') {
       (await fetch(server.url + '/launcher/play?of=t7&ready=1&game=1&has=' + encodeURIComponent(zones), { headers })).status,
     /** Asks what to play as a launcher from before it started Black Ops III does. */
     asks: async () => (await fetch(server.url + '/launcher/play?ready=1', { headers })).status,
+    /** As has, and returns the answer, from a launcher that says that it took the press of that ID. */
+    answer: async (zones: string, took = '') => (await fetch(server.url + '/launcher/play?of=t7&ready=1&has=' +
+      encodeURIComponent(zones) + (took ? '&took=' + took : ''), { headers })).json(),
   };
 }
 
@@ -194,6 +197,38 @@ test("Play local has Black Ops III's maps: none is picked, and a click downloads
   await expect(maps.getByRole('radio', { name: 'Kino der Toten', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(maps.locator('.maptile')).toHaveCount(0);
 });
+
+test('a click reaches a running launcher through the server, and opens a link only where no launcher runs',
+  async ({ server, player }) => {
+    const ann = await player('Ann');
+    await ann.locator('#soloopen').click();
+    await ann.locator('#solotitles').getByRole('radio', { name: 'Black Ops III', exact: true }).click();
+    const launcher = await launcherOf(server, ann);
+    expect(await launcher.has('zone/zm_factory.ff')).toBe(200);
+    await expect(ann.locator('#playalone')).toHaveText('Launch game');
+    // Her launcher runs: Launch game goes to it in the answer to its call, until it says that it took it.
+    const pressed = ann.waitForResponse('**/lobby/press');
+    await ann.locator('#playalone').click();
+    expect(await (await pressed).json()).toEqual({});
+    const play = await launcher.answer('zone/zm_factory.ff');
+    expect(play.press).toEqual({ id: expect.any(String), solo: true, of: 't7' });
+    expect(play.page).toBe(true);
+    expect((await launcher.answer('zone/zm_factory.ff', play.press.id)).press).toBeUndefined();
+    // the launcher starts the game, which the page then hears of
+    expect(await launcher.runs('zone/zm_factory.ff')).toBe(200);
+    await expect(ann.locator('#playalone')).toHaveText('Game running');
+    expect(await launcher.has('zone/zm_factory.ff')).toBe(200);
+    await expect(ann.locator('#playalone')).toHaveText('Launch game');
+    // Once it stops, the click opens the link, which starts a launcher: none here.
+    expect(await launcher.stops()).toBe(200);
+    const presses: string[] = [];
+    ann.on('request', (r) => r.url().endsWith('/lobby/press') && presses.push(r.url()));
+    const missed = new Promise<void>((resolve) =>
+      ann.on('console', (m) => m.text().startsWith('lobby: no launcher started') && resolve()));
+    await ann.locator('#playalone').click();
+    await missed;
+    expect(presses).toEqual([]);
+  });
 
 test("a Black Ops III map has its picture in the game's map select, and its loading screen behind the page", async ({ player }) => {
   const ann = await player('Ann');

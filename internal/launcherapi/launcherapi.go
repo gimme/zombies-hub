@@ -21,6 +21,11 @@
 // no server: the page was the browser's copy, and the PC plays from what it has. An older launcher takes the link for
 // the first, and updates itself before it asks the server anything, so the release it takes plays alone.
 //
+// A link only starts the launcher. Once it runs, the page sends the server a press of these buttons instead (POST
+// /lobby/press), and the answer to the call that the launcher has open hands the press to the launcher (Press). The
+// browser then asks nothing, and no second launcher starts to pass the press on. The launcher keeps that call open
+// while a page of the player's is open (Play.Page), so a page that shows a running launcher reaches it.
+//
 // The launcher starts the titles that a player's own PC plays (T6, T7). The server takes a launcher for a title from
 // the version that plays it (MinVersionOf).
 //
@@ -36,7 +41,7 @@
 //	                                the server takes it from a launcher of any version. The player's room then shows
 //	                                at once that the launcher starts, where its next call may come only after the
 //	                                launcher has updated itself
-//	GET  /launcher/play[?of=<title>][&ready=1][&game=1][&has=<zones>][&own=1][&none=1][&seen=<version>]
+//	GET  /launcher/play[?of=<title>][&ready=1][&game=1][&has=<zones>][&own=1][&none=1][&took=<press>][&seen=<version>]
 //	                                Play: what the player's PC is to play now. of is the title that the launcher is
 //	                                at, which ready and has are of: the title of the player's room, or the one that
 //	                                the player asked for while in none. A launcher that sends none is at T6. The
@@ -57,11 +62,14 @@
 //	                                answer is another one, for up to 45 seconds.
 //	                                The launcher asks again as soon as it has an answer, so it has one call open.
 //	                                That call shows the server that the launcher runs, and the launcher learns of a
-//	                                change at once without asking on a timer. A launcher whose player has been in no
-//	                                Black Ops II room for five minutes closes the call, until the player presses a
-//	                                room's button again
-//	POST /launcher/stopped          the launcher ends because its player quit it, or because it can't play until the
-//	                                player installs it again (Report.Setup). The player's room then shows at once
+//	                                change at once without asking on a timer. It is how the page's presses reach the
+//	                                launcher too (Play.Press): took is the ID of the last press that the launcher
+//	                                took, and the server then hands that press on no more. A launcher whose player
+//	                                has had no page of the server open, and been in no room of its titles, for five
+//	                                minutes closes the call and rests, until the player presses a button again
+//	POST /launcher/stopped[?rest=1] the launcher ends because its player quit it, or because it can't play until the
+//	                                player installs it again (Report.Setup), or with rest=1, it rests (above): it
+//	                                makes no call until a link wakes it. The player's room then shows at once
 //	                                that no launcher runs, where the server otherwise waits a while for a launcher's
 //	                                next call. The server takes it from a launcher of any version, as it does the first.
 //	                                The server refuses the calls that come within two seconds after it (503 Service
@@ -105,7 +113,7 @@ const VersionHeader = "Zombies-Launcher-Version"
 // MinVersion is the lowest version of the launcher that this server's code works with. A server refuses the calls of
 // an older launcher, and of one that sends no version. Raise it when the server needs something that older launchers
 // do not do, once a release that does it is out. Version 0 is a dev build, which only a dev server takes.
-const MinVersion = 1
+const MinVersion = 6 // the first that takes the page's presses from the server (Press)
 
 // The titles that a launcher starts, by their ids on the server (server/title.go): Black Ops II, on Plutonium, and
 // Black Ops III, on BOIII.
@@ -184,6 +192,11 @@ type Play struct {
 	Downloads bool     `json:"downloads,omitempty"`
 	Plutonium int      `json:"plutonium,omitempty"`
 	Zones     []string `json:"zones,omitempty"`
+	// Press is the player's last press of a button of their page, which the launcher has yet to take (Press).
+	Press *Press `json:"press,omitempty"`
+	// Page is set while a page of the player's is open. The launcher keeps its call open meanwhile, for the presses
+	// of the page's buttons.
+	Page bool `json:"page,omitempty"`
 	// Version identifies this answer: it changes when anything else in the answer changes. A launcher sends it back
 	// as seen, and the server then answers only once it has another answer. A server that does not hold calls sends
 	// no version.
@@ -216,6 +229,19 @@ type Game struct {
 	// starts takes longer than the room's does, so the launcher starts one before. A player's game that runs already,
 	// from the room's last game, asks to join only once the game is up.
 	Up bool `json:"up,omitempty"`
+}
+
+// Press is a press of a button of the player's page that a link would otherwise take to the launcher: a room's
+// button, its Launch game, a Download button, and the lobby's Play local. While the launcher runs, the page sends the
+// press to the server instead (server/launcher.go: press), and the answers to the launcher's calls carry it
+// (Play.Press), until a call says that the launcher took it (took). Solo, Of, Map and Get are what the link would say
+// (above). ID is another for each press, also after the server restarts, and the launcher takes each press once.
+type Press struct {
+	ID   string `json:"id"`
+	Solo bool   `json:"solo,omitempty"`
+	Of   string `json:"of,omitempty"`
+	Map  string `json:"map,omitempty"`
+	Get  bool   `json:"get,omitempty"`
 }
 
 // Report is how the launcher is doing, for the player's page. The page is where a launcher in the tray shows things.

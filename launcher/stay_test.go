@@ -156,11 +156,12 @@ func TestStayingLauncherTellsTheServerWhatFailed(t *testing.T) {
 	}
 }
 
-// A launcher whose player has been in no Black Ops II room for a while closes its call to the server, and sends
-// nothing until the player presses a room's button. In a room it keeps the call open.
+// A launcher whose player has had no page of the server open, and been in no Black Ops II room, for a while closes
+// its call to the server, says that it rests, and sends nothing until the player presses a room's button. While a
+// page of theirs is open, or they are in a room, it keeps the call open.
 func TestStayingLauncherRestsOutsideARoom(t *testing.T) {
 	l := newFakeServer(t)
-	l.play = launcherapi.Play{Player: "Ann"}
+	l.play = launcherapi.Play{Player: "Ann", Page: true}
 	asked := func() int {
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -181,7 +182,22 @@ func TestStayingLauncherRestsOutsideARoom(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	go func() { done <- tl.run(ctx, []string{l.link()}) }()
-	eventually(t, "the launcher rests, its player in no room", quiet)
+	eventually(t, "the launcher asked what to play", func() bool { return asked() > 0 })
+	time.Sleep(200 * time.Millisecond) // four times away
+	if quiet() {
+		t.Fatal("the launcher rested with a page of its player's open")
+	}
+	// the page closes
+	l.mu.Lock()
+	l.play.Page = false
+	l.mu.Unlock()
+	eventually(t, "the launcher rests, its player in no room and with no page open", quiet)
+	l.mu.Lock()
+	rests := l.rests
+	l.mu.Unlock()
+	if rests != 1 {
+		t.Errorf("the launcher said %d times that it rests", rests)
+	}
 	// the player is in a room now, which a launcher that rests does not hear of
 	l.mu.Lock()
 	l.play = launcherapi.Play{Player: "Ann", Room: "ABCD"}

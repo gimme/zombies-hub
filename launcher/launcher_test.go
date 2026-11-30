@@ -47,6 +47,8 @@ type fakeServer struct {
 	extra    []launcherapi.File                  // more of the list
 	cut      map[string]int                      // a file's answers end after this many bytes of theirs, by path
 	reports  []launcherapi.Report
+	took     []string // the press that each call for what to play said the launcher took, or ""
+	rests    int      // how many times the launcher said that it rests
 	ready    []bool   // what each call for what to play said of the PC: it has what the game needs
 	has      []string // which zones each such call said the game folder has; "-" for a call that said nothing of it
 	owns     []bool   // whether each such call said that the game folder is the player's own copy
@@ -134,6 +136,7 @@ func (l *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		l.games = append(l.games, r.URL.Query().Get("game") == "1")
 		l.owns = append(l.owns, r.URL.Query().Get("own") == "1")
 		l.nones = append(l.nones, r.URL.Query().Get("none") == "1")
+		l.took = append(l.took, r.URL.Query().Get("took"))
 		if has, ok := r.URL.Query()["has"]; ok {
 			l.has = append(l.has, has[0])
 		} else {
@@ -144,6 +147,9 @@ func (l *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(l.play)
 	case (r.URL.Path == "/launcher/started" || r.URL.Path == "/launcher/stopped") && r.Method == http.MethodPost:
+		if r.URL.Path == "/launcher/stopped" && r.URL.Query().Get("rest") == "1" {
+			l.rests++
+		}
 		w.Write([]byte("{}"))
 	case r.URL.Path == "/launcher/files" && r.Method == http.MethodPost:
 		var rep launcherapi.Report

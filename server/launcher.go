@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -27,11 +28,15 @@ import (
 // The players of a PC room's game join it from their own PCs (pc.go: a Black Ops II room's, or a Black Ops III
 // room's), and a page can't do that for them. The
 // launcher does. A link starts the launcher, and the room's button opens the link. The link names the server and the
-// player, by the player's key. While its player is in a PC room, and for five minutes after, the launcher
-// has one call open that asks the server what to play (GET /launcher/play). The server holds the call until its
+// player, by the player's key. While a page of its player's is open, or they are in a PC room, and for five minutes
+// after, the launcher has one call open that asks the server what to play (GET /launcher/play). The server holds the call until its
 // answer changes (serveLauncherPlay). The answer has
 // the room's game, from when the game starts, with the game's password and the name the player has in it. The
 // launcher then starts the player's own game, which joins the room's game.
+//
+// While the launcher runs, the player's page sends the presses of the launcher's buttons to the server (POST
+// /lobby/press), in place of the link, and the answer to the launcher's call hands each to the launcher (press,
+// launcherapi.Press). The browser then asks the player nothing, and no second launcher starts to pass the press on.
 //
 // Before that, the launcher makes sure that the PC has what the game needs. For Black Ops II, its copy of Plutonium
 // has to be of the same revision as the server's, which the answer has. When it is not, the launcher gets Plutonium
@@ -346,8 +351,9 @@ func (h *web) serveLauncherStarted(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveLauncherStopped answers POST /launcher/stopped, which a launcher sends as it ends because its player quit it,
-// or because it has to be installed again (launcherapi.Report: Setup). The player's room then says at once that no
-// launcher runs, and its button opens one again. A call that the launcher sent before, which reaches the server after
+// or because it has to be installed again (launcherapi.Report: Setup), or with rest=1, as it rests: it has had no
+// page of its player's to listen to for a while, and makes no call until a link wakes it. The player's room then says
+// at once that no launcher runs, and its button opens one again. A call that the launcher sent before, which reaches the server after
 // this one, doesn't bring it back (justStopped). A launcher that ends without the call, as one that was killed does,
 // counts as running for launcherQuiet more. Like the call that says a launcher started, the server takes this one
 // from a launcher of any version.
@@ -356,7 +362,7 @@ func (h *web) serveLauncherStopped(w http.ResponseWriter, r *http.Request) {
 	l.mu.Lock()
 	p := l.launcherOf(r)
 	if p != nil {
-		l.launcherQuit(p)
+		l.launcherQuit(p, r.URL.Query().Get("rest") == "1")
 	}
 	l.mu.Unlock()
 	if p == nil {
@@ -386,6 +392,7 @@ func (h *web) serveLauncherPlay(w http.ResponseWriter, r *http.Request, of strin
 	l := h.lobby
 	seen, ready := r.URL.Query().Get("seen"), r.URL.Query().Get("ready") == "1"
 	game := r.URL.Query().Get("game") == "1"
+	took := r.URL.Query().Get("took") // the last press that the launcher took (launcherapi.Press)
 	// has is there once the launcher knows the game folder that the player's game starts from, even when the folder
 	// has none of the zones. own says that the folder is the player's own copy of the game.
 	has, copied := r.URL.Query()["has"]
@@ -411,6 +418,9 @@ func (h *web) serveLauncherPlay(w http.ResponseWriter, r *http.Request, of strin
 		l.change()
 	}
 	l.launcherHas(p, copied, has, own, none)
+	if p.launcher.press != nil && took == p.launcher.press.ID {
+		p.launcher.press = nil
+	}
 	play := h.launcherAnswer(l.launcherPlay(p))
 	gone, unknown := false, false
 	if seen != "" && seen == play.Version {
@@ -560,6 +570,9 @@ type launcherReport struct {
 	has    []string
 	own    bool
 	none   bool
+	// press is the player's last press of a button of their page (press), until their launcher says that it took it
+	// (serveLauncherPlay: took), or stops.
+	press *launcherapi.Press
 }
 
 // launcherLate is how long after a launcher said that it stopped the server refuses the calls of its player's
@@ -620,7 +633,11 @@ func (l *lobby) launcherOf(req *http.Request) *player {
 // A player who joins by hand (setHand) has their own game join from its console. Their launcher is sent no game, as
 // it isn't while the room waits for its game: it neither starts their game nor has a game of theirs that runs join.
 func (l *lobby) launcherPlay(p *player) launcherapi.Play {
-	play := launcherapi.Play{Player: p.asked}
+	play := launcherapi.Play{Player: p.asked, Page: p.streams > 0}
+	if p.launcher.press != nil {
+		press := *p.launcher.press
+		play.Press = &press
+	}
 	// the zones of each PC title's maps that the server has, each once, in the same order each time
 	for _, name := range l.maps() {
 		of, zone := titleOf(name), pcZone(name)
@@ -884,13 +901,17 @@ func (l *lobby) launcherTitle(p *player) string {
 	return "the"
 }
 
-// launcherQuit records that p's launcher ended because its player quit it, or because it has to be installed again
-// (serveLauncherStopped). It no longer counts
+// launcherQuit records that p's launcher ended because its player quit it, or because it has to be installed again,
+// or with rest, that it rests (serveLauncherStopped). It no longer counts
 // as running, where a launcher that only makes no more calls does for launcherQuiet more. The launcher may still be
 // closing the call that the server holds of it: it then counts as running until that call ends (serveLauncherPlay).
 // The caller holds l.mu.
-func (l *lobby) launcherQuit(p *player) {
-	log.Printf("server: %s's launcher stopped", p.asked)
+func (l *lobby) launcherQuit(p *player, rest bool) {
+	if rest {
+		log.Printf("server: %s's launcher rests: no page of theirs has been open for a while", p.asked)
+	} else {
+		log.Printf("server: %s's launcher stopped", p.asked)
+	}
 	p.launcher.stopped = time.Now()
 	if p.launcher.held > 0 {
 		p.launcher.quit = true
@@ -905,8 +926,36 @@ func (l *lobby) launcherQuit(p *player) {
 func (l *lobby) launcherGone(p *player) {
 	p.launcher.seen, p.launcher.ready, p.launcher.Failed, p.launcher.Doing = time.Time{}, false, "", ""
 	p.launcher.copied, p.launcher.has, p.launcher.quit, p.launcher.of = false, nil, false, ""
-	p.launcher.game, p.launcher.own, p.launcher.none = false, false, false
+	p.launcher.game, p.launcher.own, p.launcher.none, p.launcher.press = false, false, false, nil
 	l.change()
+}
+
+// errNoListener is the lobby's answer to a press for a launcher of the player's that is not running (press). It comes
+// in the moment before the player's page hears that the launcher stopped, and the page's button then starts one.
+var errNoListener = errors.New("Your launcher has stopped. Press the button again to start it.")
+
+// press takes a press of a button of p's page for their launcher, in place of the link that the page would open
+// (launcherapi.Press): solo, of, mapName and get are what the link would say. The answer to the launcher's call
+// carries the press, from the call that the server holds of the launcher, or from its next call, until a call says
+// that the launcher took it (serveLauncherPlay). A launcher keeps its call open while a page of the player's is open
+// (launcherapi.Play: Page), and one that rests says so (serveLauncherStopped), so a page that shows a running launcher
+// reaches it. The caller holds l.mu.
+func (l *lobby) press(p *player, solo bool, of, mapName string, get bool) error {
+	if of != "" && !pcTitle(of) {
+		return errors.New("That game doesn't run on your PC.")
+	}
+	if mapName != "" {
+		if m, ok := mapByName(mapName); !ok || m.of != of {
+			return errors.New("That map isn't one of the game's.")
+		}
+	}
+	if !l.launcherOpen(p) || p.launcher.quit {
+		return errNoListener
+	}
+	p.launcher.press = &launcherapi.Press{ID: strconv.FormatInt(time.Now().UnixNano(), 36), Solo: solo, Of: of,
+		Map: mapName, Get: get}
+	l.change()
+	return nil
 }
 
 // launcherSweep handles a launcher that has had no call open, and made none, for launcherQuiet. The launcher has

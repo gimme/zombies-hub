@@ -1083,6 +1083,8 @@ func (l *lobby) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		Running bool      `json:"running"`
 		Gamepad bool      `json:"gamepad"`
 		Hand    bool      `json:"hand"`
+		Solo    bool      `json:"solo"`
+		Get     bool      `json:"get"`
 	}
 	if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&in); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -1130,6 +1132,8 @@ func (l *lobby) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		l.setGamepad(p, in.Gamepad)
 	case action == "hand":
 		l.setHand(p, in.Hand)
+	case action == "press":
+		err = l.press(p, in.Solo, in.Title, in.Map, in.Get)
 	case action == "rejoin":
 		err = l.rejoin(p)
 	case action == "end":

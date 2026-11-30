@@ -71,6 +71,11 @@ type server struct {
 	// resting is set while the launcher has no call open (rest). wake is closed when watch is to ask again (resume).
 	resting bool
 	wake    chan struct{}
+	// pressed is called with each press of a button of the player's page that an answer hands to the launcher
+	// (launcherapi.Press), once (took). taken is the ID of the last of them. Each call that asks what to play sends
+	// it, and the server then hands that press on no more.
+	pressed func(launcherapi.Press)
+	taken   string
 }
 
 // askLimit is how long a call that asks what to play may take. The server holds such a call for up to 45 seconds
@@ -163,7 +168,7 @@ func (s *server) ask(ctx context.Context, seen string) (*launcherapi.Play, error
 		q.Set("game", "1")
 	}
 	s.mu.Lock()
-	copied, has, own, none, of := s.copied, s.has, s.own, s.none, s.of
+	copied, has, own, none, of, taken := s.copied, s.has, s.own, s.none, s.of, s.taken
 	s.mu.Unlock()
 	if of != "" && of != launcherapi.T6 {
 		q.Set("of", of)
@@ -176,6 +181,9 @@ func (s *server) ask(ctx context.Context, seen string) (*launcherapi.Play, error
 	}
 	if none {
 		q.Set("none", "1")
+	}
+	if taken != "" {
+		q.Set("took", taken)
 	}
 	if seen != "" {
 		q.Set("seen", seen)
@@ -227,6 +235,9 @@ func (s *server) watch(ctx context.Context) {
 		if renewed && err != nil {
 			continue // setReady or current ended the call, to ask again now
 		}
+		if err == nil {
+			s.took(play) // before the answer wakes the launcher's run, which then finds the press
+		}
 		s.set(play, err)
 		pause := time.Duration(0)
 		switch {
@@ -269,6 +280,23 @@ func (s *server) set(play *launcherapi.Play, err error) {
 	s.next = make(chan struct{})
 }
 
+// took hands the press that an answer carries to the launcher (pressed), once: the answers carry it until a call says
+// that the launcher took it (taken). took hands a press on also while the launcher rests: it is the player's press
+// all the same, and it wakes the launcher (idle).
+func (s *server) took(play *launcherapi.Play) {
+	s.mu.Lock()
+	if play.Press == nil || play.Press.ID == s.taken {
+		s.mu.Unlock()
+		return
+	}
+	s.taken = play.Press.ID
+	pressed := s.pressed
+	s.mu.Unlock()
+	if pressed != nil {
+		pressed(*play.Press)
+	}
+}
+
 // latest returns the server's last answer and a channel that is closed when there is a newer result. The answer is
 // nil before the first one. err is the error of the last call, when that call failed.
 func (s *server) latest() (play *launcherapi.Play, next <-chan struct{}, err error) {
@@ -304,8 +332,10 @@ func (s *server) current(ctx context.Context) (*launcherapi.Play, error) {
 }
 
 // rest ends the call to the server, until resume. The launcher rests when it has had nothing to do for a while: its
-// player is in no Black Ops II room, or the server can't be reached. It then sends the server nothing at all, and
-// the server takes it as stopped. rest drops the server's last answer, so that the answer after resume is a new one.
+// player has no page of the server open and is in no room of its titles, or the server can't be reached. It tells
+// the server so (bye), and then sends it nothing at all: the player's page then opens a link to wake it, in place of
+// a press that the launcher would not hear (launcherapi.Press). rest drops the server's last answer, so that the
+// answer after resume is a new one.
 func (s *server) rest() {
 	s.mu.Lock()
 	if s.resting {
@@ -319,6 +349,7 @@ func (s *server) rest() {
 	if renew != nil {
 		renew()
 	}
+	s.bye(true)
 }
 
 // resume opens the call to the server again after rest.
@@ -443,17 +474,23 @@ func (s *server) hello(ctx context.Context) {
 }
 
 // bye tells the server that the launcher ends because its player quit it, or because it can't play until the player
-// installs it again (launcherapi: POST /launcher/stopped), for the player's room to show at once that no launcher
-// runs. The call that the launcher had open is closed by then.
+// installs it again, or with rest, that it rests (launcherapi: POST /launcher/stopped), for the player's room to show
+// at once that no launcher runs. The call that the launcher had open is closed by then.
 // The answer doesn't matter: a server that has no such call, or can't be reached now, takes the launcher as stopped
-// once it has heard no more of it for a while. A launcher that the server never heard of says nothing.
-func (s *server) bye() {
+// once it has heard no more of it for a while. A launcher that the server never heard of says nothing. bye returns
+// once the server has answered, or after two seconds: a launcher that rests says that it runs again (hello) only
+// after that.
+func (s *server) bye(rest bool) {
 	if !s.started.Load() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	req, err := s.request(ctx, http.MethodPost, "/launcher/stopped", nil)
+	path := "/launcher/stopped"
+	if rest {
+		path += "?rest=1"
+	}
+	req, err := s.request(ctx, http.MethodPost, path, nil)
 	if err != nil {
 		return
 	}
