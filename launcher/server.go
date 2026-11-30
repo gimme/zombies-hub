@@ -38,7 +38,7 @@ type server struct {
 	// once, with no version (launcherapi.Play.Version).
 	poll time.Duration
 	// retry is how long watch waits before it tries a failed call again. The wait doubles with each failure in a
-	// row, up to a minute.
+	// row, up to retryLimit.
 	retry time.Duration
 	// start starts watch, once. The launcher calls it when the player has agreed to play on this server (trust).
 	// Until then the launcher sends the server nothing. started is set once watch runs.
@@ -77,6 +77,12 @@ type server struct {
 	pressed func(launcherapi.Press)
 	taken   string
 }
+
+// retryLimit is the longest that watch waits before it tries a failed call again. A server that restarts, as after
+// an update, knows of no launcher until one calls it, and the player's page shows none meanwhile. The page asks a
+// server that it can't reach again every 5 seconds (web/src/session.ts: hello), and so does the launcher, once its
+// waits have grown so long. A server that can't be reached for longer has the launcher rest (idle), which ends them.
+const retryLimit = 5 * time.Second
 
 // askLimit is how long a call that asks what to play may take. The server holds such a call for up to 45 seconds
 // (server/launcher.go: launcherHold).
@@ -202,7 +208,7 @@ func (s *server) ask(ctx context.Context, seen string) (*launcherapi.Play, error
 // watch asks the server what to play for as long as ctx lasts, one call after another. The server holds each call
 // until its answer changes (server/launcher.go: serveLauncherPlay). The launcher so learns of a change when it
 // happens, makes no call on a timer, and shows the server that it runs. watch waits before it tries a failed call
-// again, longer after each failure, up to a minute. It returns when ctx is done, or when the server no longer knows
+// again, longer after each failure, up to retryLimit. It returns when ctx is done, or when the server no longer knows
 // the player or doesn't take this launcher (ends).
 func (s *server) watch(ctx context.Context) {
 	s.started.Store(true)
@@ -244,7 +250,7 @@ func (s *server) watch(ctx context.Context) {
 		case ends(err):
 			return
 		case err != nil:
-			pause, wait = wait, min(2*wait, time.Minute)
+			pause, wait = wait, min(2*wait, retryLimit)
 		default:
 			wait = s.retry
 			if failing {
