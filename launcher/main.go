@@ -115,8 +115,9 @@ type launcher struct {
 	start func(exe, commandLine, dir string) (game, error)
 	// pressed gets a value each time the player asks to join again with the room's button, or, in no room, asks the
 	// lobby's Play local for a title or a map of it (link). While the launcher runs, the page sends the press to the
-	// server, which hands it to the launcher (pressedOnPage). Otherwise the button opens a link. That link starts another launcher, which finds this launcher running, signals it, and ends (main).
-	// solos gets a value each time the player asks to play alone, with Launch game, in the same way.
+	// server, which hands it to the launcher (pressedOnPage). Otherwise the button opens a link. That link starts
+	// another launcher, which finds this launcher running, signals it, and ends (main). solos gets a value each time
+	// the player asks to play alone, with Launch game, in the same way.
 	pressed, solos chan struct{}
 	// chosen gets a value when the player chooses a game's folder in the tray's menu (chooseFolder). A run that waits
 	// then ends, and the next one looks at the game files again, and tells the server what the PC has now. It holds

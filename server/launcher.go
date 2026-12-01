@@ -29,8 +29,8 @@ import (
 // room's), and a page can't do that for them. The
 // launcher does. A link starts the launcher, and the room's button opens the link. The link names the server and the
 // player, by the player's key. While a page of its player's is open, or they are in a PC room, and for five minutes
-// after, the launcher has one call open that asks the server what to play (GET /launcher/play). The server holds the call until its
-// answer changes (serveLauncherPlay). The answer has
+// after, the launcher has one call open that asks the server what to play (GET /launcher/play). The server holds the
+// call until its answer changes (serveLauncherPlay). The answer has
 // the room's game, from when the game starts, with the game's password and the name the player has in it. The
 // launcher then starts the player's own game, which joins the room's game.
 //
@@ -353,10 +353,10 @@ func (h *web) serveLauncherStarted(w http.ResponseWriter, r *http.Request) {
 // serveLauncherStopped answers POST /launcher/stopped, which a launcher sends as it ends because its player quit it,
 // or because it has to be installed again (launcherapi.Report: Setup), or with rest=1, as it rests: it has had no
 // page of its player's to listen to for a while, and makes no call until a link wakes it. The player's room then says
-// at once that no launcher runs, and its button opens one again. A call that the launcher sent before, which reaches the server after
-// this one, doesn't bring it back (justStopped). A launcher that ends without the call, as one that was killed does,
-// counts as running for launcherQuiet more. Like the call that says a launcher started, the server takes this one
-// from a launcher of any version.
+// at once that no launcher runs, and its button opens one again. A call that the launcher sent before, which reaches
+// the server after this one, doesn't bring it back (justStopped). A launcher that ends without the call, as one that
+// was killed does, counts as running for launcherQuiet more. Like the call that says a launcher started, the server
+// takes this one from a launcher of any version.
 func (h *web) serveLauncherStopped(w http.ResponseWriter, r *http.Request) {
 	l := h.lobby
 	l.mu.Lock()
