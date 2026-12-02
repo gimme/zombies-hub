@@ -75,6 +75,55 @@ func gameIn(t *title, dir string) string {
 	return ""
 }
 
+// downloadIn returns the folder of the game files of the title t that the launcher downloaded, in dir, a folder that
+// the player chose, or "" when it has none. That is dir itself, or the folder that the launcher makes in it for them
+// (into). The launcher's record of what it downloaded is in the folder (syncFile), so a folder that the player moved
+// is still one that the launcher knows, and its downloads go on there. The record is of t when the folder is a copy
+// of the game, or the record names a file by which the launcher knows the game (title.marks): the other title's
+// download is not this one's.
+func downloadIn(t *title, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	for _, d := range []string{dir, filepath.Join(dir, t.folder)} {
+		if state, _, ok := synced(d); ok && (t.has(d) || state.names(t)) {
+			return d
+		}
+	}
+	return ""
+}
+
+// names reports whether the record names a file by which the launcher knows the title t (title.marks), as a file
+// that the launcher downloaded or began to.
+func (s syncState) names(t *title) bool {
+	for _, mark := range t.marks {
+		for path := range s.Files {
+			if strings.EqualFold(path, mark) {
+				return true
+			}
+		}
+		for path := range s.Parts {
+			if strings.EqualFold(path, mark) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// into returns the folder for the game files of the title t when the player chose dir for the launcher to download
+// them to: dir itself when it is empty or not there yet. Otherwise it is a folder in dir, named as Steam names the
+// game's. The game's files, 9 GB of them and more, then don't mix with what dir has, as a disk's root has.
+func into(t *title, dir string) string {
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) == 0 {
+		return dir
+	}
+	return filepath.Join(dir, t.folder)
+}
+
+// samePath reports whether a and b name the same folder, as Windows compares names: without regard to case.
+func samePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
+
 // plain reports whether the game can read its files under dir: whether dir has only plain ASCII letters. The game
 // reads its files by names in the PC's old code page, and finds none under a folder with another letter, as the
 // folder of a Windows user named Zoë has.
@@ -103,8 +152,12 @@ func (c config) downloads(t *title, home string) string {
 	if named := *c.files(t); named != "" {
 		return named
 	}
-	return plainFolder(t, filepath.Join(home, t.id))
+	return ownFolder(t, home)
 }
+
+// ownFolder returns the folder in the launcher's own folder, home, where it keeps the game files it downloads of the
+// title t, unless the player named another.
+func ownFolder(t *title, home string) string { return plainFolder(t, filepath.Join(home, t.id)) }
 
 // need is what the game is to have of the title's maps for what the player plays now: the map of their room, or the
 // one that they picked to play alone. zone is the map's zone among the title's (launcherapi.Title), and pack the part
@@ -168,18 +221,20 @@ func (la *launcher) listOf(ctx context.Context, srv *server, t *title) (*launche
 // that the folder has and the one that the player needs now (n).
 //
 // It downloads only in a run that a Download button of the page started (get), which says the size: the room's, or
-// Play local's, of the game or of one of its maps. It downloads them into its own folder, and asks nothing. Any other
+// Play local's, of the game or of one of its maps, or that the menu's Download started, for a folder that the
+// player chose (pickGame). It downloads them into its own folder, or into that one, and asks nothing. Any other
 // run downloads nothing but what keeps the folder the same as the server's, and asks nothing either: the launcher
 // reports what the PC lacks, and the page offers its download, as the server sends it (server/launcher.go: pcLacks).
 // That is the game, where the PC has no copy of it (noGame), or the map. So a room that goes over to another game or
 // map costs no player a download that they didn't ask for, and opens no window on their PC. The tray's menu points
-// the launcher at a copy of the game that it doesn't find (menu.go: chooseFolder). A Download of a map that the
-// player's own copy lacks has the launcher download the server's game files, and play from them from then on (the
-// config's folder of their own copy is "none"): the menu chooses the copy again.
+// the launcher at a copy of the game that it doesn't find, or at another folder for the download (menu.go:
+// chooseFolder). A Download of a map that the player's own copy lacks has the launcher download the server's game
+// files, and play from them from then on (the config's folder of their own copy is "none"): the menu chooses the copy
+// again.
 func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *launcherapi.Play, n need, get bool) (dir string, err error) {
 	t := la.title()
 	says := info(play, t)
-	la.finding()
+	la.finding(says.Downloads)
 	defer func() { la.found(dir) }()
 	la.loadConfig() // the player may have chosen a folder in the tray's menu since the run began
 	if own := la.ownCopy(); own != "" {
@@ -288,34 +343,93 @@ func zonesIn(dir string, zones []string) []string {
 // checking is the step that the launcher is at while it sees to the game files (doing).
 const checking = "Checking files"
 
-// pickOwn asks the player for the folder of their own copy of the title t, in Windows' folder picker. It takes the
-// game's folder in the folder they chose (gameIn). When there is none, or the game can't start from it, it says so
-// and offers to choose again. It returns "" when the player cancelled. The tray's menu asks with it too, so it writes
-// nothing to the run's log.
-func (la *launcher) pickOwn(t *title) (string, error) {
+// gameFolder is the folder that the player chose for a title in the tray's menu (pickGame): own, the folder of their
+// own copy of the game, or files, the folder of the game files that the launcher downloads. get is set where they
+// asked for the game's download to files.
+type gameFolder struct {
+	own, files string
+	get        bool
+}
+
+// pickGame asks the player for the folder of the title t, in Windows' folder picker: the folder that the game is in,
+// or one for the launcher to download it to. The menu has one item for both, so the player has one folder to think of
+// for a game. pickGame takes
+//   - their own copy of the game, in the folder they chose or where a Steam library has it there (gameIn);
+//   - the game files that the launcher downloaded, in a folder that the player moved them to (downloadIn). The
+//     launcher moves no game files itself: its record of what it downloaded is in the folder, so it goes on from
+//     there, with the maps that the folder has;
+//   - a folder without the game, for the launcher to download the game to (into), when the player asks for that with
+//     the question's "Download it there". The question has that answer where the launcher can download now: the run
+//     is at the title, its server sends the title's game files (gameState.sends), and the launcher has downloaded
+//     none of them. Game files that it downloaded stay the ones it uses until the player moves or deletes them, so
+//     they are in one folder, which the menu shows.
+//
+// For any other folder it says that the game isn't there, or can't run from there, and offers to choose again. It
+// returns no folder when the player cancelled. The menu runs beside the run, so pickGame writes nothing to the run's
+// log.
+func (la *launcher) pickGame(t *title) (gameFolder, error) {
+	var sends bool
+	la.share(t, func(s *gameState) { sends = s.sends })
+	la.cfgLock.Lock()
+	c := la.readConfig()
+	la.cfgLock.Unlock()
+	_, bytes, _ := synced(c.downloads(t, la.home))
+	downloads := sends && bytes == 0 && t == la.title()
+	title := fmt.Sprintf("Choose your %s folder (the one with %s in it)", t.name, t.exe)
+	if downloads {
+		title = fmt.Sprintf("Choose your %s folder, or a folder to download the game to", t.name)
+	}
 	for {
-		dir, err := la.pick(fmt.Sprintf("Choose your %s folder (the one with %s in it)", t.name, t.exe))
+		dir, err := la.pick(title)
 		if err != nil {
-			return "", fmt.Errorf("Windows' folder picker couldn't be opened: %v", err)
+			return gameFolder{}, fmt.Errorf("Windows' folder picker couldn't be opened: %v", err)
 		}
 		if dir == "" {
-			return "", nil
+			return gameFolder{}, nil
 		}
-		own := gameIn(t, dir)
-		problem := ""
-		switch {
-		case own == "":
-			problem = fmt.Sprintf("%s isn't in that folder.\n\n%s\n\nPick the folder with %s in it.", t.name, dir, t.exe)
-		case !plain(own):
+		own, files := gameIn(t, dir), downloadIn(t, dir)
+		missing := fmt.Sprintf("%s isn't in that folder.\n\n%s", t.name, dir)
+		problem := missing + fmt.Sprintf("\n\nPick the folder with %s in it.", t.exe)
+		switch to := into(t, dir); {
+		case own != "" && plain(own):
+			return gameFolder{own: own}, nil
+		case own == "" && files != "" && plain(files):
+			return gameFolder{files: files}, nil
+		case own != "" || files != "":
+			if own == "" {
+				own = files
+			}
 			problem = fmt.Sprintf("%s can't run from that folder.\n\n%s\n\n%s Move the game somewhere like "+
 				"%s.", t.name, own, notPlain, t.example)
-		default:
-			return own, nil
+		case downloads && filepath.IsAbs(dir) && plain(to):
+			switch la.downloadTo(t, missing, to) {
+			case 0:
+				continue
+			case 1:
+				return gameFolder{files: to, get: true}, nil
+			}
+			return gameFolder{}, nil
 		}
 		if !la.chooseAgain(problem) {
-			return "", nil
+			return gameFolder{}, nil
 		}
 	}
+}
+
+// downloadTo tells the player that the folder they chose has no game of the title t (missing), where the launcher
+// can download the game there, to the folder to. They choose another folder (0), or have the launcher download the
+// game (1), or cancel (-1).
+func (la *launcher) downloadTo(t *title, missing, to string) int {
+	if la.choose != nil {
+		return la.choose(missing, []string{"Choose another folder…", "Download it there"})
+	}
+	if la.confirm(missing + "\n\nChoose another folder?") {
+		return 0
+	}
+	if la.confirm(fmt.Sprintf("Download %s to this folder?\n\n%s", t.name, to)) {
+		return 1
+	}
+	return -1
 }
 
 // chooseAgain tells the player what is wrong with the folder they chose, and returns whether they choose another.

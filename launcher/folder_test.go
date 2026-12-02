@@ -258,6 +258,210 @@ func TestChooseWrongFolder(t *testing.T) {
 	}
 }
 
+// lastNone reports whether the launcher last told the server that the PC has no copy of the game.
+func (l *fakeServer) lastNone() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := len(l.nones)
+	return n > 0 && l.nones[n-1]
+}
+
+// Where the server sends the game's files, the menu's "Choose Black Ops II folder…" offers to download the game to a
+// folder without it: into a folder of its own, where the folder has other things. The launcher then downloads there,
+// as at the page's Download button, and the game starts from there. The folder above it is as good a choice
+// afterwards, and the player's own copy is still one click away.
+func TestChooseFolderToDownloadTo(t *testing.T) {
+	l := downloading(t, "")
+	tl := newTestLauncher(t, "")
+	d := answer(tl, true)
+	g, menu, quit := stayWithTray(t, tl, l.link(), true)
+	defer quit()
+	eventually(t, "the launcher said that the PC has no copy of the game", l.lastNone)
+	games := filepath.Join(t.TempDir(), "Games")
+	write(t, filepath.Join(games, "notes.txt"), "notes")
+	to := filepath.Join(games, titleT6.folder)
+	d.mu.Lock()
+	d.picks, d.choices = []string{games}, []int{1}
+	d.mu.Unlock()
+	item(t, menu, "Choose Black Ops II folder…").do()
+	d.mu.Lock()
+	if len(d.asked) != 1 || d.asked[0] != "Black Ops II isn't in that folder.\n\n"+games ||
+		!slices.Equal(d.answers[0], []string{"Choose another folder…", "Download it there"}) ||
+		!strings.Contains(d.titles[0], "or a folder to download the game to") {
+		t.Errorf("a folder without the game: asked %q, %q, in a picker titled %q", d.asked, d.answers, d.titles)
+	}
+	d.mu.Unlock()
+	if c := configOf(tl); c.T6 != "none" || c.T6Files != to {
+		t.Fatalf("the config has %+v", c)
+	}
+	eventually(t, "the game started from the folder chosen, with the files downloaded there", func() bool {
+		return g.count() == 1
+	})
+	if line := g.line(0); !strings.Contains(line, `t6zm "`+to+`" -lan`) ||
+		read(t, filepath.Join(to, "binkw32.dll")) != "bink" || isFile(filepath.Join(tl.home, "t6", "binkw32.dll")) ||
+		read(t, filepath.Join(games, "notes.txt")) != "notes" {
+		t.Errorf("the game started with %s, or the files are not in the folder chosen alone", line)
+	}
+	if line := item(t, menu, "Black Ops II: ").text; !strings.HasPrefix(line, "Black Ops II: downloaded, ") ||
+		!hasItem(menu, "Delete downloaded Black Ops II files") {
+		t.Errorf("after the download, the menu says %q, or offers no delete", line)
+	}
+	// the folder above, again: the launcher knows its download there, and asks nothing
+	own := copyOf(t, filepath.Join(t.TempDir(), "Mine"))
+	d.mu.Lock()
+	d.picks = []string{games, own, to}
+	d.mu.Unlock()
+	choose := item(t, menu, "Choose Black Ops II folder…")
+	choose.do()
+	if c := configOf(tl); c.T6 != "none" || c.T6Files != to {
+		t.Errorf("the folder above the download, chosen again: the config has %+v", c)
+	}
+	// the player's own copy, and back to the download
+	choose.do()
+	if c := configOf(tl); c.T6 != own || c.T6Files != to {
+		t.Errorf("the player's own copy, chosen: the config has %+v", c)
+	}
+	choose.do()
+	if c := configOf(tl); c.T6 != "none" || c.T6Files != to {
+		t.Errorf("the download, chosen again: the config has %+v", c)
+	}
+	if asked, _, _ := d.seen(); asked != 1 {
+		t.Errorf("the launcher asked %d questions: %q", asked, d.asked)
+	}
+}
+
+// The launcher moves no game files. While it has files that it downloaded, the menu takes no folder without the
+// game, and offers no download to one. A folder that the player moved is one the launcher knows by its record
+// there: the next run starts the game from it, and downloads nothing. A copy of the folder is as good.
+func TestMovedDownloadIsChosen(t *testing.T) {
+	l := downloading(t, "")
+	tl := newTestLauncher(t, "")
+	d := answer(tl, true)
+	files := filepath.Join(tl.home, "t6")
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 || len(tl.started) != 1 {
+		t.Fatalf("Download: %d, started %+v\n%s", code, tl.started, tl.out)
+	}
+	empty := filepath.Join(t.TempDir(), "Empty")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.picks, d.choices = []string{empty}, []int{-1}
+	tl.chooseFolder(titleT6)
+	if len(d.asked) != 1 || !strings.HasPrefix(d.asked[0], "Black Ops II isn't in that folder.\n\n"+empty) ||
+		!slices.Equal(d.answers[0], []string{"Choose another folder…"}) {
+		t.Errorf("a folder without the game, with files downloaded elsewhere: asked %q, %q", d.asked, d.answers)
+	}
+	if c := configOf(tl); c.T6 != "" || c.T6Files != "" || !isFile(filepath.Join(files, "binkw32.dll")) {
+		t.Fatalf("after Cancel, the config has %+v, or the files downloaded went", c)
+	}
+	// the player moves the folder, and chooses it where it is now
+	moved := filepath.Join(t.TempDir(), "Games", "BO2")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(files, moved); err != nil {
+		t.Fatal(err)
+	}
+	d.asked, d.answers, d.told = nil, nil, nil
+	d.picks = []string{moved}
+	tl.chooseFolder(titleT6)
+	if c := configOf(tl); c.T6 != "none" || c.T6Files != moved || len(d.asked)+len(d.told) != 0 {
+		t.Fatalf("the folder moved, chosen: the config has %+v; asked %q, told %q", c, d.asked, d.told)
+	}
+	tl.again("")
+	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || len(tl.started) != 1 ||
+		!strings.Contains(tl.started[0].line, `t6zm "`+moved+`" -lan`) || strings.Contains(tl.out.String(), "Downloading") ||
+		isFile(filepath.Join(files, "binkw32.dll")) {
+		t.Errorf("the next run, from the folder moved: %d, %+v\n%s", code, tl.started, tl.out)
+	}
+	// a copy of the folder: the launcher goes over to it, and leaves the other as it is
+	copied := filepath.Join(t.TempDir(), "Copy")
+	if err := os.CopyFS(copied, os.DirFS(moved)); err != nil {
+		t.Fatal(err)
+	}
+	d.picks = []string{copied}
+	tl.chooseFolder(titleT6)
+	if c := configOf(tl); c.T6Files != copied || len(d.told) != 0 || !isFile(filepath.Join(moved, "binkw32.dll")) {
+		t.Errorf("a copy of the folder, chosen: the config has %+v, the menu said %q, or the launcher deleted files", c,
+			d.told)
+	}
+	// the launcher's own folder, chosen once the files are back there: the config names no folder for it
+	if err := os.Rename(copied, files); err != nil {
+		t.Fatal(err)
+	}
+	d.picks = []string{files}
+	tl.chooseFolder(titleT6)
+	if c := configOf(tl); c.T6 != "none" || c.T6Files != "" {
+		t.Errorf("the launcher's own folder, chosen: the config has %+v", c)
+	}
+	// the other game's download is not this game's
+	d.asked, d.answers = nil, nil
+	d.picks, d.choices = []string{files}, []int{-1}
+	tl.chooseFolder(titleT7)
+	if c := configOf(tl); len(d.asked) != 1 || !strings.HasPrefix(d.asked[0], "Black Ops III isn't in that folder.") ||
+		c.T7 != "" || c.T7Files != "" {
+		t.Errorf("Black Ops II's download, chosen for Black Ops III: asked %q, config %+v", d.asked, c)
+	}
+}
+
+// A first download that the drive has no room for fails with what the game needs and what the drive has, and what
+// gets the game all the same. The player chooses another folder in the menu, and has the launcher download there:
+// it does at once, and the game starts from that folder. The folder without room keeps nothing of the launcher's. A
+// later download that the drive has no room for says only what it needs.
+func TestNoRoomForTheDownload(t *testing.T) {
+	l := downloading(t, "")
+	tl := newTestLauncher(t, "")
+	d := answer(tl, true)
+	small := filepath.Join(tl.home, "t6")
+	tl.free = func(dir string) (uint64, bool) {
+		if samePath(dir, small) {
+			return 3, true
+		}
+		return 1 << 40, true
+	}
+	g, menu, quit := stayWithTray(t, tl, l.download(), true)
+	defer quit()
+	failed := func() string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		for _, r := range l.reports {
+			if r.Failed != "" {
+				return r.Failed
+			}
+		}
+		return ""
+	}
+	eventually(t, "the player's page heard that the drive has no room", func() bool { return failed() != "" })
+	if said := failed(); !strings.HasPrefix(said, "Black Ops II needs ") ||
+		!strings.Contains(said, ", and the drive has ") ||
+		!strings.HasSuffix(said, " free. Free some space, or choose another folder in the launcher's menu.") {
+		t.Errorf("the launcher said %q", said)
+	}
+	if g.count() != 0 || isFile(filepath.Join(small, "binkw32.dll")) || hasItem(menu, "Delete downloaded") {
+		t.Fatal("the launcher downloaded to a drive without room, or started a game, or the menu offers files to delete")
+	}
+	big := filepath.Join(t.TempDir(), "Big", "Black Ops II") // not there yet
+	d.mu.Lock()
+	d.picks, d.choices = []string{big}, []int{1}
+	d.mu.Unlock()
+	item(t, menu, "Choose Black Ops II folder…").do()
+	if c := configOf(tl); c.T6 != "none" || c.T6Files != big {
+		t.Fatalf("the config has %+v; asked %q", c, d.asked)
+	}
+	if _, err := os.Stat(small); err == nil {
+		t.Error("the folder without room still has the record of a download that got nothing")
+	}
+	eventually(t, "the game started from the folder chosen", func() bool { return g.count() == 1 })
+	if line := g.line(0); !strings.Contains(line, `t6zm "`+big+`" -lan`) ||
+		read(t, filepath.Join(big, "binkw32.dll")) != "bink" {
+		t.Errorf("the game started with %s", line)
+	}
+	later := &syncer{of: titleT7, need: 7e9, state: syncState{Files: map[string]syncHas{"zone/zm_common.ff": {}}}}
+	if said := later.noRoom(3e9).Error(); said != "Black Ops III needs 7.0 GB more, and the drive has 3.0 GB free." {
+		t.Errorf("a later download without room: the launcher said %q", said)
+	}
+}
+
 // The page's Download button has the launcher download the game files into its own folder, and asks nothing. Any
 // other link downloads none: a run that ends with nothing to play says why. The next run plays from the files that
 // the launcher downloaded, and downloads nothing more. A server that sends no game files has the launcher say where

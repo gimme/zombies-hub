@@ -18,7 +18,7 @@ type config struct {
 	// whatever copy the PC has.
 	T6 string `json:"t6,omitempty"`
 	// T6Files is the folder where the launcher keeps the game files it downloads, when the player named another
-	// folder than t6 in the launcher's own folder.
+	// folder than t6 in the launcher's own folder. The tray's menu names both folders (menu.go: chooseFolder).
 	T6Files string `json:"t6Files,omitempty"`
 	// T7 and T7Files are the same two folders of Black Ops III.
 	T7      string `json:"t7,omitempty"`

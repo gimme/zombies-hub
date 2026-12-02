@@ -195,6 +195,8 @@ type launcher struct {
 	// can't show a task dialog: choose is nil there, and the run asks yes or no instead (confirm).
 	pick   func(title string) (string, error)
 	choose func(question string, answers []string) int
+	// free, when set, is how many bytes the disk of a folder has free, in place of what Windows says (room): for tests.
+	free func(dir string) (uint64, bool)
 	// The run and the tray's menu both use the config and the game files, each on a goroutine of its own. cfgLock
 	// guards the config's file (config.go). states is what they share of each title's game files, by the title's id,
 	// under stateLock (menu.go), as are the run's title (of) and whether an item of the menu is at work (menuBusy).
@@ -845,6 +847,9 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	}
 	if t == nil {
 		return la.tooOld() // a game that only a later launcher starts
+	}
+	if la.takeDownload(t) {
+		get = true // the menu's Download, to a folder that the player chose (chooseFolder)
 	}
 	// The map that the player asked for by its name: with a link that launches a game, or from the lobby's Play
 	// local, which a player in no room is at. A room's map is the room's (play.Needs).

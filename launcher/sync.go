@@ -174,9 +174,8 @@ func (la *launcher) sync(ctx context.Context, srv *server, dir string, list *lau
 		}
 		return 1
 	})
-	if free, ok := freeBytes(dir); ok && uint64(s.need) > free {
-		return false, fmt.Errorf("The game files need %.1f GB, but the drive of %s has only %.1f GB free.", float64(s.need)/1e9,
-			dir, float64(free)/1e9)
+	if free, ok := la.room(dir); ok && uint64(s.need) > free {
+		return false, s.noRoom(free)
 	}
 	la.say("Downloading %d of the game's %d files: %s.", len(todo), wanted, megabytes(s.need))
 	defer func() {
@@ -205,6 +204,26 @@ func (s *syncer) endLine() {
 }
 
 func (s *syncer) path(rel string) string { return filepath.Join(s.dir, filepath.FromSlash(rel)) }
+
+// room returns the number of bytes that the disk of dir has free for this user (freeBytes), or as a test says.
+func (la *launcher) room(dir string) (uint64, bool) {
+	if la.free != nil {
+		return la.free(dir)
+	}
+	return freeBytes(dir)
+}
+
+// noRoom is the failure of a download that the drive of its folder, with free bytes free, has no room for. The
+// player's page shows it under its button (launcherapi.Report: Failed). For a game that the launcher has downloaded
+// nothing of, it names the way to another folder, as the page does of a PC without the game (noGame): the tray's
+// menu takes one then (pickGame).
+func (s *syncer) noRoom(free uint64) error {
+	if len(s.state.Files) == 0 && len(s.state.Parts) == 0 {
+		return fmt.Errorf("%s needs %s, and the drive has %s free. Free some space, or choose another folder in the "+
+			"launcher's menu.", s.of.name, megabytes(s.need), megabytes(int64(free)))
+	}
+	return fmt.Errorf("%s needs %s more, and the drive has %s free.", s.of.name, megabytes(s.need), megabytes(int64(free)))
+}
 
 func (s *syncer) save() error {
 	data, _ := json.Marshal(s.state)
