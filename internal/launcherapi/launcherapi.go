@@ -229,6 +229,10 @@ type Game struct {
 	// starts takes longer than the room's does, so the launcher starts one before. A player's game that runs already,
 	// from the room's last game, asks to join only once the game is up.
 	Up bool `json:"up,omitempty"`
+	// Joining is set while the room's game has the player's game and it is not in yet: it connects, or loads the map.
+	// A game that is told to join meanwhile starts over: it leaves the room's game, unloads the map and connects
+	// again. So the launcher has a game ask again only while this is not set.
+	Joining bool `json:"joining,omitempty"`
 }
 
 // Press is a press of a button of the player's page that a link would otherwise take to the launcher: a room's

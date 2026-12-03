@@ -1364,13 +1364,16 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 	// sends one packet for it, which the server drops until the room's game is up. A game that started sooner than
 	// the room's game did, as on a fast PC, is so not in it, however long it waits, and nor is one whose packet was
 	// lost on the way. So the launcher has the game ask from its console as soon as the room's game is up, also when
-	// the game's own command line asks (launchT6), and again every joinEvery for as long as the server doesn't have
-	// the game in the room's game, joinTries times at most. Nothing is lost by it: a line typed into a game that is
-	// still starting waits in the game's console until the game takes it, and a game that asks twice joins as one
-	// that asks once. typed is when the launcher last had the game ask the room's game to, and tries how often. Once
-	// the server has had the game in the room's game, the launcher has it ask no more by itself: a game that is out
-	// of the room's game again joins when its player asks (asked). A game on BOIII sees to its own line
-	// (boiiiGame.watch).
+	// the game's own command line asks (launchT6), and again every joinEvery for as long as the room's game has
+	// nothing of the game, joinTries times at most. A line typed into a game that is still starting waits in the
+	// game's console until the game takes it, and a game that asks twice before it gets an answer joins as one that
+	// asks once. Not so a game that the room's game has already, on its way in (Game.Joining): asked again, it leaves
+	// the room's game, unloads the map and connects anew. A game that took longer to load the map than joinEvery, as
+	// on a Mac, so never got in, and where it was the room's only one, the room's game ended at its leaving. So the
+	// launcher has no such game ask, nor when its player does. typed is when the launcher last had the game ask the
+	// room's game to, and tries how often. Once the server has had the game in the room's game, the launcher has it
+	// ask no more by itself: a game that is out of the room's game again joins when its player asks (asked). A game
+	// on BOIII sees to its own line (boiiiGame.watch).
 	every := la.joinEvery
 	if every <= 0 {
 		every = 10 * time.Second
@@ -1404,10 +1407,10 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 			show("")
 		}
 		again := false
-		if t == titleT6 && ok && play.Game != nil && to != nil && play.Game.ID == to.ID && play.Game.Up && !asked &&
-			tries < joinTries && time.Since(typed) >= every {
-			// The room's game is up, and the player's game is not in it. A try that the console can't be reached for
-			// counts as one: the game is not started again for it, as it may be on its way in. The room's button
+		if t == titleT6 && ok && play.Game != nil && to != nil && play.Game.ID == to.ID && play.Game.Up &&
+			!play.Game.Joining && !asked && tries < joinTries && time.Since(typed) >= every {
+			// The room's game is up, and has nothing of the player's game. A try that the console can't be reached
+			// for counts as one: the game is not started again for it, as it may be on its way in. The room's button
 			// says what it said: the game launches, or joins.
 			if tries > 0 {
 				la.say("")
@@ -1434,6 +1437,9 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 				if status != launching {
 					show("Joining the game")
 				}
+			case t == titleT6 && play.Game.Joining && to != nil && play.Game.ID == to.ID:
+				// The player asks, and their game is on its way into this game already: it is left to get in.
+				asked = false
 			case la.rejoin(g, l, play):
 				show("Joining the game")
 				to, asked = play.Game, false

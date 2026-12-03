@@ -1033,6 +1033,70 @@ func TestLauncherPacks(t *testing.T) {
 	}
 }
 
+// A room's game that has a player's game on its way in, connecting or loading the map, says so to the player's
+// launcher, whose call the server holds until then. The launcher then has their game ask no more: a game that asks
+// again meanwhile starts over (launcherapi.Game). Once their game is in, the launcher has no game to join.
+func TestLauncherPlayJoining(t *testing.T) {
+	l, target := t6Lobby(t)
+	h := &web{lobby: l, publicPort: 4000}
+	ann := l.hello("", "Ann")
+	a := ann.Token
+	if err := do(l, a, "create", "map", "zm_standard_town"); err != "" {
+		t.Fatal(err)
+	}
+	pagesOpen(l, a)
+	readyAll(l, a)
+	waitView(t, l, a, "the game's server up", func(v view) bool { return v.Room.T6 != nil && v.Room.T6.Up })
+	var play launcherapi.Play
+	waitFor(t, "room's game, up, in the launcher's answer", func() bool {
+		play = playOf(t, h, ann.Key)
+		return play.Game != nil && play.Game.Up
+	})
+	if play.Game.Joining || play.InGame {
+		t.Fatalf("to the launcher, before the player's game asked: %+v, in the game: %v", play.Game, play.InGame)
+	}
+	held := func(seen string) chan launcherapi.Play {
+		answer := make(chan launcherapi.Play, 1)
+		go func() {
+			_, body := asLauncher(h, http.MethodGet, "/launcher/play?seen="+seen, ann.Key, "")
+			var play launcherapi.Play
+			json.Unmarshal([]byte(body), &play)
+			answer <- play
+		}()
+		return answer
+	}
+	answer := held(play.Version)
+	waitFor(t, "the server holds the launcher's call", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.playerOf(a).launcher.held == 1
+	})
+	pagesAt(l, "127.0.0.1", a) // after the launcher's call, which says where the player is as a page's does
+	game := t6GameAt(t, "127.0.0.1", target)
+	game.Write([]byte("\xff\xff\xff\xffloading"))
+	for deadline := time.After(10 * time.Second); ; answer = held(play.Version) {
+		select {
+		case play = <-answer:
+		case <-deadline:
+			t.Fatalf("the launcher did not hear that the room's game has the player's game: %+v", play.Game)
+		}
+		if play.InGame {
+			t.Fatalf("to the launcher, the player's game on its way in: in the game")
+		}
+		if play.Game != nil && play.Game.Joining {
+			break
+		}
+	}
+	if v := l.viewOf(a); v.Room == nil || v.Room.Members[0].InGame {
+		t.Errorf("the room, the player's game on its way in: %+v", v.Room)
+	}
+	game.Write([]byte("\xff\xff\xff\xffloaded"))
+	waitFor(t, "the player's game in the room's game, in the launcher's answer", func() bool {
+		play = playOf(t, h, ann.Key)
+		return play.InGame && play.Game == nil
+	})
+}
+
 // A PC game that ends with a player's game in it quits a moment after its end has played out, and the player's
 // launcher hears of that moment, to have their game leave first: a game that is in a game that quits tells its
 // player that the server went away. The launcher of a player who joins by hand is told nothing, as it has no game of

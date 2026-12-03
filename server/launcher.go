@@ -688,7 +688,7 @@ func (l *lobby) launcherPlay(p *player) launcherapi.Play {
 			s.sent = time.Now()
 		}
 		play.Game = &launcherapi.Game{ID: strconv.FormatInt(r.game.began.UnixMilli(), 36), Password: password, Name: p.name,
-			Up: !r.game.up.IsZero()}
+			Up: !r.game.up.IsZero(), Joining: s.slot >= 0}
 	}
 	return play
 }

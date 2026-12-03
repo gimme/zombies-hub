@@ -207,6 +207,9 @@ func (l *lobby) pcStatus(r *room, rg *roomGame, clients []pcClient) {
 			slot = clients[i].slot
 		}
 		joined = joined || slot >= 0 && s.slot < 0
+		// The player's launcher hears whether the game has their client, which may be on its way in for a while yet: it
+		// has their game ask to join again only while the game has none (launcherPlay).
+		changed = changed || (slot >= 0) != (s.slot >= 0)
 		s.slot = slot
 		if now := i >= 0 && clients[i].in; now != s.in {
 			s.in, changed = now, true

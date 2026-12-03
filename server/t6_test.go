@@ -31,6 +31,7 @@ import (
 // are in from their "connectReq", answered with the address it sees them at, until their "leave"; "connectReq Ann" is
 // one that plays under that name, where the others are Player and their slot. A client is also in from its connect,
 // as a real one is (connect "\name\Ann": the name it plays under), answered with the slot it has: the first free one.
+// A client's "loading" has the game list it as one on its way in (CNCT), until its "loaded".
 // A client's "round 3"
 // is a round beginning, as the server's script in the game says it (t6Script), after each client's line of the
 // scoreboard (stats, with a team: 1 in the even slots and 2 in the odd), its "egg" the map's main quest done, with
@@ -63,6 +64,7 @@ func fakeT6(port string) {
 	deaf := os.Getenv("FAKE_T6_DEAF") != ""                                          // it answers nothing on its remote console
 	var clients []string                                                             // each slot's address, "" for a free one
 	names := map[string]string{}
+	loading := map[string]bool{} // the clients that are on their way in, by address
 	buf := make([]byte, 2048)
 	for {
 		n, from, err := conn.ReadFrom(buf)
@@ -91,8 +93,12 @@ func fakeT6(port string) {
 						if name == "" {
 							name = "Player " + strconv.Itoa(i)
 						}
-						status += fmt.Sprintf("%3d %5d %3d %4d %-32s %-16s %7d %-21s %6d %5d\n", i, 500, 0, 30, "9240",
-							name, 0, address, -1234, 25000)
+						ping := "30"
+						if loading[address] {
+							ping = "CNCT"
+						}
+						status += fmt.Sprintf("%3d %5d %3d %4s %-32s %-16s %7d %-21s %6d %5d\n", i, 500, 0, ping,
+							"9240", name, 0, address, -1234, 25000)
 					}
 				}
 				reply(status)
@@ -135,6 +141,7 @@ func fakeT6(port string) {
 			stats(n)
 			say("zombies_lobby: round " + round)
 		case oob && (text == "connectReq" || connects):
+			delete(loading, from.String())
 			if !slices.Contains(clients, from.String()) {
 				if i := slices.Index(clients, ""); i >= 0 {
 					clients[i] = from.String()
@@ -147,10 +154,20 @@ func fakeT6(port string) {
 			} else {
 				reply("connectRes " + from.String())
 			}
+		case oob && (text == "loading" || text == "loaded"):
+			if !slices.Contains(clients, from.String()) {
+				if i := slices.Index(clients, ""); i >= 0 {
+					clients[i] = from.String()
+				} else {
+					clients = append(clients, from.String())
+				}
+			}
+			loading[from.String()] = text == "loading"
 		case oob && text == "leave":
 			if i := slices.Index(clients, from.String()); i >= 0 {
 				clients[i] = ""
 			}
+			delete(loading, from.String())
 		case oob && isEgg:
 			line := "zombies_lobby: egg " + cmp.Or(strings.TrimSpace(side), "0")
 			for slot, address := range clients {

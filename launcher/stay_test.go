@@ -305,13 +305,17 @@ func TestStayingLauncherSaysWhatItDoes(t *testing.T) {
 // A game of Black Ops II asks its room's game once to let it in, as it starts, and never again: when the room's game
 // is not up by then, the game is not in it, however long it waits. So the launcher has the game ask from its console
 // once the room's game is up, and again a while later for as long as the server doesn't have the game in it, a few
-// times in all. Once the server has the game in, the launcher has it ask no more.
+// times in all. Once the server has the game in, the launcher has it ask no more. Nor does it while the room's game
+// has the game on its way in, where a game that asks starts over: not by itself, and not when the player asks. It
+// asks again once the room's game has nothing of the game any more.
 func TestAsksAgainUntilTheGameIsIn(t *testing.T) {
 	for _, c := range []struct {
-		what string
-		in   bool // the server has the game in after its first ask
-		asks int
-	}{{"a game that never gets in", false, joinTries}, {"a game that is in after its first ask", true, 1}} {
+		what    string
+		in      bool // the server has the game in after its first ask
+		joining bool // the room's game has the game after its first ask, on its way in
+		asks    int
+	}{{"a game that never gets in", false, false, joinTries}, {"a game that is in after its first ask", true, false, 1},
+		{"a game that is on its way in after its first ask", false, true, 1}} {
 		l := newFakeServer(t)
 		gameOf := func(up bool) *launcherapi.Game {
 			return &launcherapi.Game{ID: "one", Port: l.port(), Password: "pw", Name: "Ann", Up: up}
@@ -339,9 +343,18 @@ func TestAsksAgainUntilTheGameIsIn(t *testing.T) {
 		}
 		set(func(play *launcherapi.Play) { play.Game = gameOf(true) })
 		eventually(t, c.what+": the game asked the room's game, once that was up", func() bool { return len(first.typed()) >= 1 })
-		if c.in {
+		joining := func(on bool) {
+			set(func(play *launcherapi.Play) {
+				play.Game = gameOf(true)
+				play.Game.Joining = on
+			})
+		}
+		switch {
+		case c.in:
 			set(func(play *launcherapi.Play) { play.InGame, play.Game = true, nil })
-		} else {
+		case c.joining:
+			joining(true)
+		default:
 			eventually(t, c.what+": the game asked again", func() bool { return len(first.typed()) == joinTries })
 		}
 		time.Sleep(500 * time.Millisecond) // more than three times what the launcher waits before it asks again
@@ -350,6 +363,17 @@ func TestAsksAgainUntilTheGameIsIn(t *testing.T) {
 			return line != "password pw;connect 127.0.0.1:"+strconv.Itoa(l.port())
 		}) {
 			t.Errorf("%s: it was told %q, not the line that joins %d times", c.what, typed, c.asks)
+		}
+		if c.joining {
+			tl.press() // Join the game
+			time.Sleep(300 * time.Millisecond)
+			if typed := first.typed(); len(typed) != c.asks {
+				t.Errorf("%s: it was told %q when the player asked", c.what, typed)
+			}
+			joining(false) // the room's game dropped the game
+			eventually(t, c.what+": the game asked again, once the room's game had nothing of it", func() bool {
+				return len(first.typed()) == c.asks+1
+			})
 		}
 		if g.count() != 1 || first.stopped.Load() {
 			t.Errorf("%s: the launcher started %d games, and closed the first: %v", c.what, g.count(), first.stopped.Load())
