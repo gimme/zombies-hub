@@ -22,6 +22,8 @@ The players, the leaderboards and the report of every game are in `/config/zombi
 
 On Unraid, copy `docker/unraid/my-zombies-hub.xml` to `/boot/config/plugins/dockerMan/templates-user/` and add the container from that template. `make push REGISTRY=<host>` pushes the image to a registry that Unraid can pull from.
 
+The image is an x86-64 one, whatever machine builds it. A Mac with Apple's processor builds it under Docker Desktop's emulation, and needs Rosetta on there (Settings, General, "Use Rosetta for x86_64/amd64 emulation on Apple Silicon"). Without Rosetta the build also finishes, but Wine's setup in it runs so slowly that Wine's services time out: the image then lacks Wine's input devices, which Wine installs at its first run in each container instead.
+
 ## Game files
 
 `/game` has one folder per game, each a copy of the game's install folder. The server hosts the games it finds, and needs at least one.

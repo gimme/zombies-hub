@@ -71,7 +71,13 @@ STOPSIGNAL SIGINT
 # It vets and tests all the Go code, the launcher's too (launcher/), and vets the launcher as the Windows program it
 # is. The image has no launcher in it: the launcher's releases are on GitHub (.github/workflows/launcher.yml), and the
 # room's page links to them.
-FROM golang:1.27.4-bookworm AS server-build
+#
+# The stage runs on the processor of the machine that builds (BUILDPLATFORM), and builds the server for the image's
+# (TARGETOS, TARGETARCH), which Go does as fast as for its own. Where the two differ, as on a Mac with Apple's
+# processor, which builds the x86-64 image (docker/image.sh), the stage would otherwise run under emulation, where
+# the tests took minutes instead of seconds.
+FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS server-build
+ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY --from=repo go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -81,7 +87,7 @@ COPY --from=repo internal internal
 COPY --from=repo cmd cmd
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go vet ./... && GOOS=windows GOARCH=amd64 go vet ./launcher && go test ./... && \
-    CGO_ENABLED=0 go build -trimpath -o /out/zombies-server ./server
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/zombies-server ./server
 
 # ---- target server: runs the server, which runs the games ----
 # There is no X server. A game opens no window, and its console is stdin and stdout. Without a display driver, an
@@ -126,8 +132,10 @@ HEALTHCHECK --interval=30s --timeout=15s --start-period=2m --start-interval=1s -
 
 # ---- stage web-build: checks, tests and builds the page (web/, with Vite) from the build context "webpage", the
 # folder web of the checkout. The page's dependencies are installed from web/package-lock.json, in a layer that is
-# built again only when that file changes. The built page is /web/dist (web/vite.config.ts) ----
-FROM node:${NODE_VERSION}-bookworm-slim AS web-build
+# built again only when that file changes. The built page is /web/dist (web/vite.config.ts). The stage runs on the
+# processor of the machine that builds (BUILDPLATFORM), as server-build does: the page is the same files for every
+# processor ----
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS web-build
 WORKDIR /web
 COPY --from=webpage package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund

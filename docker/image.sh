@@ -14,7 +14,11 @@ root=$(abs "$here/..")
 tag=${1:-zombies-hub:latest}
 
 revision=$(git -C "$root" describe --always --dirty 2>/dev/null || echo unknown)
-docker build -f "$here/Dockerfile" --target release -t "$tag" \
+# The image is an x86-64 one whatever machine builds it: the games are x86 programs, and Ubuntu has the 32-bit Wine
+# that runs them for x86 alone. A Mac with Apple's processor would build one for its own otherwise, and fail where
+# the build installs Wine (no i386 packages on ports.ubuntu.com). It builds this one under Docker Desktop's emulation,
+# with Rosetta on there (docs/hosting.md): the Dockerfile's Wine stages alone, the rest on the Mac's own processor.
+docker build --platform linux/amd64 -f "$here/Dockerfile" --target release -t "$tag" \
     --label org.opencontainers.image.revision="$revision" \
     --build-context repo="$root" --build-context webpage="$root/web" "$here"
 echo "built $tag ($revision)"
