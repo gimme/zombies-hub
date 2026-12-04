@@ -34,6 +34,8 @@ func registerSteam() error { return errWindows }
 
 func ownDesktop() {}
 
+func screensKnown() bool { return true }
+
 func standInDecoder(on bool) error { return errWindows }
 
 func presses(id string) (join, solo chan struct{}) {

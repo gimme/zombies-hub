@@ -245,6 +245,11 @@ type launcher struct {
 	module       *macModule
 	installSteam func(ctx context.Context, setup string) error
 	standIn      func(on bool) error
+	// screens reports whether Wine knows the Mac's main screen (screensAsked). anew is set for a launcher that the
+	// script ran again in a Wine that has just started, because the one before it did not, until that launcher has
+	// started a game (wineKnowsScreens).
+	screens func() bool
+	anew    bool
 }
 
 // noVideos reports whether the games' videos don't play here: on a Mac whose Wine decodes none (haveVideos).
@@ -264,6 +269,12 @@ func main() {
 	// The program has no window when a double click, a link or Windows' list of apps starts it. A test reads its
 	// output from a pipe instead. Without a window, the program shows message boxes (boxes, below).
 	args := os.Args[1:]
+	if len(args) == 1 && args[0] == screensArg { // a launcher on a Mac asks, before it starts a game (screensAsked)
+		if !screensKnown() {
+			os.Exit(againStatus)
+		}
+		return
+	}
 	link := len(args) == 1 && strings.HasPrefix(strings.ToLower(args[0]), launcherapi.Scheme+":")
 	// A player has one launcher on a server, which stays for as long as the game it started runs. When a link starts
 	// a second launcher for the same player on the same server, the second one signals the first that the player
@@ -330,6 +341,8 @@ func main() {
 	}
 	if la.mac != "" {
 		ownDesktop()
+		la.screens, la.anew = func() bool { return screensAsked(la.exe) }, os.Getenv(againEnv) != ""
+		la.logged = la.anew // its log goes on from that of the launcher that ended for it, which says why
 		system := os.Getenv("SystemRoot")
 		if system == "" {
 			system = `C:\windows`
@@ -475,10 +488,12 @@ func (la *launcher) link(ctx context.Context, url string) int {
 			return
 		}
 		la.say("%v", err)
-		if la.boxes {
+		if la.boxes && !errors.Is(err, errScreens) {
 			la.notify(err.Error(), true)
 		}
-	}); err != nil {
+	}); errors.Is(err, errScreens) {
+		return againStatus // the script runs the launcher again, in a Wine that starts anew (wineKnowsScreens)
+	} else if err != nil {
 		return 1
 	}
 	return 0
@@ -567,10 +582,13 @@ func (la *launcher) serve(ctx context.Context, url string) int {
 	}
 	solo := l.solo // the player asks to play alone, and not in a room
 	asked := l     // what they ask for: the link's title and map, or those of their last press of its kind (pressed)
+	if la.anew {
+		solo, asked = leftOff(la.home, l) // what the launcher that ended for Wine to start anew was asked (mac.go)
+	}
 	for {
 		err := la.play(ctx, url, srv, solo, asked, func(err error) {
 			la.say("%v", err)
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !errors.Is(err, errScreens) {
 				srv.fail(ctx, sentence(err), errors.Is(err, errSetup))
 			}
 		})
@@ -579,6 +597,11 @@ func (la *launcher) serve(ctx context.Context, url string) int {
 		switch {
 		case ctx.Err() != nil || la.handed:
 			return 0
+		case errors.Is(err, errScreens):
+			// The script runs the launcher again, in a Wine that starts anew (wineKnowsScreens). That launcher goes on
+			// with what this run was for.
+			leaveOff(la.home, solo, asked)
+			return againStatus
 		case ends(err) || setup:
 			return 1
 		}
@@ -1097,6 +1120,9 @@ func (la *launcher) launchT6(ctx context.Context, srv *server, l link, play *lau
 	if err != nil {
 		return nil, "", err
 	}
+	if err := la.wineKnowsScreens(); err != nil {
+		return nil, "", err
+	}
 	g, err := la.start(exe, line, la.plutonium)
 	if err != nil {
 		return nil, "", fmt.Errorf("Plutonium couldn't be started: %v\n\n%s", err, la.plutoniumHint())
@@ -1601,6 +1627,9 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		exe := filepath.Join(la.plutonium, filepath.FromSlash(plutonium.Bootstrapper))
 		line, err := aloneLine(exe, from, play.Player)
 		if err != nil {
+			return err
+		}
+		if err := la.wineKnowsScreens(); err != nil {
 			return err
 		}
 		if g, err = la.start(exe, line, la.plutonium); err != nil {

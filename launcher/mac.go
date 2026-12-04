@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"time"
 
 	"zombies/internal/launcherapi"
 )
@@ -100,4 +103,99 @@ func macOld(mac string) bool {
 	}
 	v, err := strconv.Atoi(mac)
 	return err != nil || v < macNeeds
+}
+
+// errScreens is the error of a launcher on a Mac whose Wine no longer knows the Mac's main screen as a game is to
+// start (wineKnowsScreens). The run ends with againStatus for it, and reports no failure.
+var errScreens = errors.New("Wine has lost this Mac's main screen, as it does when the main screen is connected or " +
+	"disconnected while it runs. Wine starts again.")
+
+// againStatus is the exit status of the launcher's program on a Mac whose Wine has lost the Mac's main screen: of
+// the program that was only asked (screensArg), and of a launcher that ends for Wine to start anew. The script that
+// runs a launcher there then stops Wine and runs the launcher again with the same link (mac.sh: cmd_link), and sets
+// againEnv for it. No program ends with that status by itself, nor one that Windows ends. A script from before the
+// launcher ended so only ends with it: the room's button then starts the launcher again, under the script that this
+// build put in that one's place (keepScript).
+const (
+	againStatus = 75
+	againEnv    = "ZOMBIES_LAUNCHER_AGAIN"
+)
+
+// wineKnowsScreens returns errScreens for a launcher on a Mac whose Wine has lost the Mac's main screen (screens). A
+// launcher calls it before it starts a game.
+//
+// plutonium-mac-aio's Wine notes the Mac's screens as it starts, and again as they change. When a screen is
+// connected that is the main one at once, or the main one is disconnected, it is left with no main screen. Its
+// primary monitor is then its stand-in for a PC with none (screensKnown), and Direct3D lists no output. Its first
+// display has the place and the modes of the screen that is now beside the main one, and is not the primary one
+// (after a main screen was connected), or still those of the screen that is gone (after the main one was
+// disconnected). A program that starts in that Wine finds the same, for as long as the Wine runs, or until the
+// screens are again as they were when it started. Black Ops II then ends as it starts, with "DirectX encountered an
+// unrecoverable error". Seen on macOS 27 with the Wine of mac.sh's aio_commit, in December 2026, in a prefix of that
+// Wine alone too.
+//
+// A Wine that starts reads the screens right. So the launcher ends, for the script to stop Wine and run the launcher
+// again, which then starts the game. The launcher that the script ran so (anew) starts its first game whatever Wine
+// says of the screens, and asks again from the game after that one, as a launcher stays for days. So no launcher
+// ends for Wine to start anew before it has started a game in the Wine that started for it, also on a Mac whose
+// Wine never knew the screens.
+func (la *launcher) wineKnowsScreens() error {
+	switch {
+	case la.screens == nil:
+	case la.anew:
+		la.anew = false
+	case !la.screens():
+		return errScreens
+	}
+	return nil
+}
+
+// A launcher that stays may end for Wine to start anew at a press of its player's that asks for another game than
+// its link did: for a room's game where the link asked to play alone, or for another title or map. The script runs
+// the next launcher with the link that it has, which is the first one's. So the launcher that ends leaves what its
+// run was for (leaveOff): the press, as the launcher of a press's link leaves it for the one that runs (notePress),
+// and in a note of its own (againNote) whether the run was to play alone. The launcher that the script runs next
+// starts with that (leftOff).
+
+// againNote is the file of the note that says whether the run of a launcher that ended for Wine to start anew was
+// to play alone: "true" or "false". It is in the launcher's folder, as the notes of the presses are (pressNote).
+func againNote(home string, l link) string { return filepath.Join(home, "again-"+l.id()+".txt") }
+
+// leaveOff notes what the run of a launcher that ends for Wine to start anew was for: to play alone or not (solo),
+// and the title and the map that the player asked for (asked).
+func leaveOff(home string, solo bool, asked link) {
+	asked.solo = solo
+	notePress(home, asked)
+	os.WriteFile(againNote(home, asked), []byte(strconv.FormatBool(solo)), 0o644)
+}
+
+// leftOff returns what the launcher that ended for Wine to start anew left (leaveOff), for the launcher of the link
+// l that the script runs next, and takes the note away. Where there is no note, it returns what the link asks for.
+func leftOff(home string, l link) (solo bool, asked link) {
+	note := againNote(home, l)
+	data, err := os.ReadFile(note)
+	os.Remove(note)
+	solo, perr := strconv.ParseBool(string(data))
+	if err != nil || perr != nil {
+		return l.solo, l
+	}
+	p, _ := pressed(home, l, solo)
+	asked = l
+	asked.of, asked.mapName, asked.get = p.of, p.mapName, p.get
+	return solo, asked
+}
+
+// screensArg is the argument at which the launcher's program does no more than say, by its exit status, whether
+// Windows has a real main screen (screensKnown): 0 when it has, againStatus when it has none.
+const screensArg = "screens"
+
+// screensAsked reports whether a program that starts now finds a real main screen. It runs the launcher's own
+// program for that (screensArg): the game is a program that starts, and finds what that one does. Only that
+// program's own answer says that there is none. Where it can't be run, fails, or is ended because it said nothing
+// within its time, screensAsked reports true, and the launcher starts the game.
+func screensAsked(exe string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var exit *exec.ExitError
+	return !errors.As(exec.CommandContext(ctx, exe, screensArg).Run(), &exit) || exit.ExitCode() != againStatus
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -93,6 +94,154 @@ func TestLauncherStaysForTheNextGame(t *testing.T) {
 	sent := tl.sent.calls()
 	if len(sent) == 0 || sent[len(sent)-1] != "POST /launcher/stopped" {
 		t.Errorf("the launcher's last calls as it was quit: %q", sent[max(0, len(sent)-3):])
+	}
+}
+
+// On a Mac whose Wine has lost the Mac's main screen, a launcher starts no game: it ends with the status at which
+// the script stops Wine and runs the launcher again, and reports no failure to the server, whose page would show
+// one. The launcher that the script ran so starts its first game whatever Wine says of the screens, and ends in the
+// same way at the game after that one. A launcher whose Wine knows the screens starts each game as ever.
+func TestMacLauncherEndsForWineToStartAnew(t *testing.T) {
+	for _, c := range []struct {
+		what         string
+		known, anew  bool
+		code, starts int32
+	}{{"a Wine that lost the main screen", false, false, againStatus, 0},
+		{"the launcher that was run again", false, true, againStatus, 1},
+		{"a Wine that knows the screens", true, false, 0, 2}} {
+		l := newFakeServer(t)
+		l.play = launcherapi.Play{Player: "Ann", Room: "ABCD",
+			Game: &launcherapi.Game{ID: "one", Port: l.port(), Password: "pw", Name: "Ann"}}
+		tl := newTestLauncher(t, "")
+		ownCopy(t, tl)
+		starts := &atomic.Int32{}
+		tl.start = func(exe, line, dir string) (game, error) {
+			starts.Add(1)
+			return &fakeGame{}, nil
+		}
+		tl.stays, tl.mac, tl.anew = true, strconv.Itoa(macNeeds), c.anew
+		tl.screens = func() bool { return c.known }
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan int, 1)
+		go func() { done <- tl.run(ctx, []string{l.link()}) }()
+		if c.known || c.anew {
+			eventually(t, c.what+": the game started", func() bool { return starts.Load() == 1 })
+			time.Sleep(100 * time.Millisecond) // the game closed, and the launcher waits for its player
+			tl.press()                         // who asks for the room's game again
+		}
+		if c.code == 0 {
+			eventually(t, c.what+": the game started again", func() bool { return starts.Load() == c.starts })
+			cancel() // the player quits the launcher
+		}
+		select {
+		case code := <-done:
+			if int32(code) != c.code || starts.Load() != c.starts {
+				t.Errorf("%s: the run ended with %d after %d starts\n%s", c.what, code, starts.Load(), tl.out)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the launcher did not end\n%s", c.what, tl.out)
+		}
+		cancel()
+		l.mu.Lock()
+		for _, r := range l.reports {
+			if r.Failed != "" {
+				t.Errorf("%s: the launcher reported a failure: %q", c.what, r.Failed)
+			}
+		}
+		l.mu.Unlock()
+		if lost := strings.Contains(tl.out.String(), "Wine starts again"); lost != (c.code == againStatus) {
+			t.Errorf("%s: the log says that Wine starts again: %v\n%s", c.what, lost, tl.out)
+		}
+	}
+}
+
+// A launcher that stays ends for Wine to start anew at a press that asks for another game than its link did: here to
+// play alone, where the link was a room's. The launcher that the script then runs, with the first one's link, goes
+// on with that press, and starts the game alone. One that finds nothing left starts with what its link asks for.
+func TestMacLauncherGoesOnWithThePressOnceWineStartedAnew(t *testing.T) {
+	l := newFakeServer(t)
+	l.play = launcherapi.Play{Player: "Ann"}
+	tl := newTestLauncher(t, "")
+	ownCopy(t, tl)
+	starts := &atomic.Int32{}
+	var line atomic.Value
+	tl.start = func(exe, with, dir string) (game, error) {
+		line.Store(with)
+		starts.Add(1)
+		return &fakeGame{}, nil
+	}
+	known := &atomic.Bool{}
+	known.Store(true)
+	tl.stays, tl.mac, tl.screens = true, strconv.Itoa(macNeeds), known.Load
+	run := func() (done chan int, quit func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		done = make(chan int, 1)
+		go func() { done <- tl.run(ctx, []string{l.link()}) }()
+		return done, cancel
+	}
+	ended := func(what string, done chan int) int {
+		t.Helper()
+		select {
+		case code := <-done:
+			return code
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the launcher did not end\n%s", what, tl.out)
+			return -1
+		}
+	}
+	done, _ := run()
+	eventually(t, "the launcher got the PC ready", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.ready) > 0 && l.ready[len(l.ready)-1]
+	})
+	// the Mac's main screen is unplugged, and the player presses Launch game for a map
+	known.Store(false)
+	link, _ := parseLink(l.link())
+	press := link
+	press.solo, press.of, press.mapName = true, "t6", "zm_transit"
+	notePress(tl.home, press)
+	tl.solo <- struct{}{}
+	if code := ended("the press", done); code != againStatus || starts.Load() != 0 {
+		t.Fatalf("the press: the run ended with %d after %d starts\n%s", code, starts.Load(), tl.out)
+	}
+	// the script runs the launcher again, with the same link
+	tl.again("")
+	tl.anew = true
+	done, quit := run()
+	eventually(t, "the game started alone", func() bool { return starts.Load() == 1 })
+	if with, _ := line.Load().(string); !strings.HasSuffix(with, ` -lan +name "Ann"`) {
+		t.Errorf("the game started with %q, and not alone", with)
+	}
+	if _, err := os.Stat(againNote(tl.home, link)); !os.IsNotExist(err) {
+		t.Errorf("the note of what the first launcher was asked is still there: %v", err)
+	}
+	quit()
+	if code := ended("quitting", done); code != 0 {
+		t.Errorf("quitting: the run ended with %d\n%s", code, tl.out)
+	}
+	if solo, asked := leftOff(tl.home, link); solo || asked != link {
+		t.Errorf("with nothing left, the launcher goes on with %+v, alone: %v", asked, solo)
+	}
+}
+
+// Only the answer of the launcher's own program says that Wine has lost the main screen (screensAsked): not a
+// program that failed, one that Windows ended, or none.
+func TestScreensAsked(t *testing.T) {
+	dir := t.TempDir()
+	for status, known := range map[int]bool{0: true, 1: true, 2: true, againStatus: false} {
+		exe := filepath.Join(dir, "program-"+strconv.Itoa(status))
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\n[ \"$1\" = "+screensArg+" ] || exit 9\nexit "+
+			strconv.Itoa(status)+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if screensAsked(exe) != known {
+			t.Errorf("a program that ends with %d: Wine knows the screens: %v", status, !known)
+		}
+	}
+	if !screensAsked(filepath.Join(dir, "none")) {
+		t.Error("with no program to ask, Wine has lost the screens")
 	}
 }
 

@@ -192,6 +192,9 @@ func (la *launcher) startBoiii(dir, name string) (game, error) {
 			return nil, err
 		}
 	}
+	if err := la.wineKnowsScreens(); err != nil {
+		return nil, err
+	}
 	g, err := la.start(exe, boiiiLine(exe, port, mac), dir)
 	switch {
 	case err != nil && mac:

@@ -46,6 +46,15 @@ func TestMacScript(t *testing.T) {
 			t.Errorf("mac.sh has no line %q, which the launcher goes by", line)
 		}
 	}
+	// the status at which the script starts Wine anew, and what it tells the launcher that it runs then (cmd_link)
+	for _, line := range []string{
+		`[ "$status" = ` + strconv.Itoa(againStatus) + ` ] || return "$status"`,
+		"export " + againEnv + "=1",
+	} {
+		if !bytes.Contains(data, []byte("\n        "+line+"\n")) {
+			t.Errorf("mac.sh has no line %q, which the launcher goes by", line)
+		}
+	}
 	// the folders of Wine's module for video and of GStreamer's plugins, which the launcher installs the module into
 	// and looks for (boiii_mac.go: macModule)
 	plugins := strings.TrimSuffix(macPluginsDir, "/plugins")

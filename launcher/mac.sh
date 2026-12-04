@@ -706,6 +706,13 @@ cmd_folder() {
 # This script may be a later release's than the one whose setup last ran (launcher/mac.go: keepScript). When
 # plutonium-mac-aio is behind it (aio_behind), link gives the launcher the version 0, which is below every launcher's
 # macNeeds. The launcher then ends, and the room shows the line that runs setup (launcher/mac.go: macOld).
+#
+# A launcher that ends with the status 75 asks for Wine to start anew, because the Wine that runs has lost the Mac's
+# main screen, in which no game starts (launcher/mac.go: wineKnowsScreens). link then stops Wine and runs the
+# launcher again with the same link, as the click did, and tells it so (ZOMBIES_LAUNCHER_AGAIN). That launcher starts
+# a game before it asks again, so each turn here has a game started. It stays for its player's next games as the
+# first one did, and may ask again days later: link is there for it for as long as a launcher of its runs. The app
+# stays open meanwhile, as for a minute after a link (cmd_running).
 cmd_link() {
     local url=${1:-}
     [ $# = 1 ] || usage
@@ -726,7 +733,18 @@ cmd_link() {
         : > "$wine_log"
     fi
     echo "== $(date '+%Y-%m-%d %H:%M:%S') link" >> "$wine_log"
-    exec "$wine" "$launcher_dir/$exe_name" "$url" < /dev/null > /dev/null 2>> "$wine_log"
+    local status
+    while true; do
+        status=0
+        "$wine" "$launcher_dir/$exe_name" "$url" < /dev/null > /dev/null 2>> "$wine_log" || status=$?
+        [ "$status" = 75 ] || return "$status"
+        touch "$home/.last-link"
+        # Wine is gone as this returns. stop_wine would then wait for the next Wine to end, where another click has
+        # started one already, and the launcher would start here hours later.
+        "$WINESERVER" -k 2> /dev/null || true
+        echo "== $(date '+%Y-%m-%d %H:%M:%S') link, in a Wine that starts anew" >> "$wine_log"
+        export ZOMBIES_LAUNCHER_AGAIN=1
+    done
 }
 
 # cmd_game starts the game as the launcher does (launch.go: commandLine), but joins no game: Plutonium's bootstrapper

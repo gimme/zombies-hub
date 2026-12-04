@@ -143,6 +143,36 @@ var getDesktopWindow = user32.NewProc("GetDesktopWindow")
 // ran (process.running). A launcher on a Mac asks as it starts, before any game. On Windows the call starts nothing.
 func ownDesktop() { getDesktopWindow.Call() }
 
+var (
+	monitorFromPoint = user32.NewProc("MonitorFromPoint")
+	getMonitorInfoW  = user32.NewProc("GetMonitorInfoW")
+)
+
+// wineStandIn is the name of the monitor that Wine gives a PC that has none: 1024 by 768, at the top left.
+const wineStandIn = "WinDisc"
+
+// screensKnown reports whether Windows has a real main screen: whether its primary monitor is another than Wine's
+// stand-in for one (wineStandIn). A PC's always is. Wine on a Mac may have lost the Mac's main screen
+// (wineKnowsScreens). Where Windows says nothing of its primary monitor, screensKnown reports true.
+func screensKnown() bool {
+	type monitorInfo struct { // MONITORINFOEXW
+		size          uint32
+		monitor, work [4]int32
+		flags         uint32
+		device        [32]uint16
+	}
+	const defaultToPrimary = 1
+	// The point 0, 0, which a 64-bit program passes as one value. Wine's stand-in has no handle (0), and Wine tells
+	// of it all the same.
+	monitor, _, _ := monitorFromPoint.Call(0, defaultToPrimary)
+	info := monitorInfo{}
+	info.size = uint32(unsafe.Sizeof(info))
+	if ok, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return true
+	}
+	return windows.UTF16ToString(info.device[:]) != wineStandIn
+}
+
 // steamKey is the registry key of all users where Steam's installer says where Steam is, and BOIII reads it. Steam is
 // a 32-bit program, so the key is among those of 32-bit programs.
 const steamKey = `SOFTWARE\Valve\Steam`
