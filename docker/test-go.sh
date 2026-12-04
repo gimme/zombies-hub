@@ -13,7 +13,7 @@ set -euo pipefail
 . "$(dirname "$0")/host.sh"
 here=$(abs "$(dirname "$0")")
 root=$(abs "$here/..")
-image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS server-build$/\1/p' "$here/Dockerfile")
+image=$(sed -n -E 's/^FROM (--platform=[^ ]+ )?(golang:[^ ]*) AS server-build$/\2/p' "$here/Dockerfile")
 [ -n "$image" ] || { echo "test-go: docker/Dockerfile has no server-build stage FROM a golang image" >&2; exit 1; }
 docker run --rm -v "$root:/src:ro" -w /src -v zombies-hub-go-mod:/go/pkg/mod \
     -v zombies-hub-go-build:/root/.cache/go-build "$image" \

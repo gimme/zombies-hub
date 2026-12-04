@@ -21,7 +21,7 @@ key=${ZOMBIES_LAUNCHER_KEY:-$HOME/.zombies-hub/launcher.key}
 [ ! -s "$root/launcher/release.pub" ] ||
     { echo "launcher-key: launcher/release.pub has a key already, whose private half is the secret LAUNCHER_KEY" >&2
       exit 1; }
-image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS server-build$/\1/p' "$here/Dockerfile")
+image=$(sed -n -E 's/^FROM (--platform=[^ ]+ )?(golang:[^ ]*) AS server-build$/\2/p' "$here/Dockerfile")
 [ -n "$image" ] || { echo "launcher-key: docker/Dockerfile has no server-build stage FROM a golang image" >&2; exit 1; }
 mkdir -p "$(dirname "$key")"
 docker run --rm -v "$root:/src:ro" -v "$(abs "$(dirname "$key")"):/key" -v "$root/launcher:/pub" -w /src \
