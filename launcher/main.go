@@ -143,7 +143,7 @@ type launcher struct {
 	clicked bool
 	// hide hides the launcher's window, once the game it started has a window of its own.
 	hide func()
-	// rerun starts the launcher again with the same link, to replace this run (update).
+	// rerun starts the launcher again with a link, to replace this run (renew).
 	rerun func(exe, link string) error
 	// register makes Windows start exe for links of the launcher's scheme, and adds exe to the installed apps, with
 	// its version, the number that the list shows beside it. unregister undoes both.
@@ -617,11 +617,12 @@ func (la *launcher) serve(ctx context.Context, url string) int {
 		p, _ := pressed(la.home, l, solo)
 		asked.of, asked.mapName, asked.get = p.of, p.mapName, p.get
 		if !again {
-			// The server was updated while the launcher waited, and takes it no more: a later release takes the link,
-			// when there is one.
+			// The server was updated while the launcher waited, and takes it no more: a later release takes its place,
+			// when there is one. Its player asks for no game now, so that launcher gets a link that asks for none,
+			// whatever this one's did: it stays as this one did, at the title that this one was at.
 			if _, _, err := srv.latest(); errors.Is(err, errOld) && ctx.Err() == nil {
 				held := func() {}
-				la.renew(ctx, url, func() { held = filesTurn(func() {}) }, func() {
+				la.renew(ctx, asking(url, false, link{of: la.title().id}), func() { held = filesTurn(func() {}) }, func() {
 					held()
 					if la.turn != nil {
 						la.turn()
@@ -633,10 +634,11 @@ func (la *launcher) serve(ctx context.Context, url string) int {
 	}
 }
 
-// renew looks for a later release of the launcher (update). When it took one, it starts that launcher with the link,
-// in this run's place, and returns true: the run then ends (handed). files takes the turn to change what the PC's
-// launchers share, and giveUp gives up what this run holds, for the launcher that replaces it. When the PC could not
-// take the release, renew says so, and the run plays on with the build it is.
+// renew looks for a later release of the launcher (update). When it took one, it starts that launcher with the link
+// url, which says what the player asks for now (asking), in this run's place, and returns true: the run then ends
+// (handed). files takes the turn to change what the PC's launchers share, and giveUp gives up what this run holds,
+// for the launcher that replaces it. When the PC could not take the release, renew says so, and the run plays on
+// with the build it is.
 func (la *launcher) renew(ctx context.Context, url string, files, giveUp func()) (bool, error) {
 	again, err := la.update(ctx, files)
 	switch {
@@ -810,6 +812,13 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 			turn() // the launcher that replaces this one takes the turn
 		}
 	}
+	// renew has the launcher of a later release take this one's place (launcher.renew), with a link that says what
+	// this run is for: the player may have asked for it with a press since the launcher's own link.
+	renew := func() (bool, error) {
+		now := asked
+		now.get = get
+		return la.renew(ctx, asking(url, solo, now), files, giveUp)
+	}
 	// The launcher tells the server that it started, which the player's room shows at once (hello). It then looks for
 	// a later release of itself before it asks the server anything, and hands the link to that one. A server that
 	// takes only later versions than this one's then turns none of this one's calls away, and the player's room has
@@ -822,7 +831,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	// the server takes this build no more (below).
 	keeps := la.keeping()
 	if !keeps {
-		if again, err := la.renew(ctx, url, files, giveUp); again || err != nil {
+		if again, err := renew(); again || err != nil {
 			return err
 		}
 	}
@@ -849,7 +858,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	switch {
 	case errors.Is(err, errOld): // the server doesn't take this launcher, and there was no later release to take
 		if keeps { // or the launcher looked for none, for the game that it left open
-			if again, err := la.renew(ctx, url, files, giveUp); again || err != nil {
+			if again, err := renew(); again || err != nil {
 				return err
 			}
 		}
@@ -944,7 +953,7 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 		case errors.Is(err, errUnknown):
 			return err
 		case errors.Is(err, errOld): // the server was updated, and takes this launcher no more
-			if again, err := la.renew(ctx, url, files, giveUp); again || err != nil {
+			if again, err := renew(); again || err != nil {
 				return err
 			}
 			return la.tooOld()

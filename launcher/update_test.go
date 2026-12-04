@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -344,5 +345,87 @@ func TestTurnedAwayAsItRuns(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("room %q: the launcher that the server turned away did not end", room)
 		}
+	}
+}
+
+// The launcher of a later release takes the first one's place with a link that says what the player asks for now. A
+// press since the first launcher's own link may have asked for another game: here to play a map alone, where the
+// link was a room's. Where nothing is asked, because the server takes the launcher no more while it waits, the link
+// asks for no game either: the launcher that takes its place stays, at the title that the first one was at, and
+// starts none, also where the first one's link was to play alone.
+func TestUpdatedLauncherGetsWhatThePlayerAsksNow(t *testing.T) {
+	public, private, _ := release.NewKey()
+	key, _ := release.ParsePrivate(private)
+	// staying is a launcher of version 7 that stays, started with a link, and starts counts the games it started.
+	// handed returns the link that it ran its later release with, once it has ended for that one.
+	staying := func(with string) (tl *testLauncher, l *fakeServer, releases *fakeReleases, starts *atomic.Int32,
+		handed func(what string) link) {
+		releases = newFakeReleases(t)
+		releases.publish(t, key, 7, "the launcher, build 7")
+		tl, installed, l := updatingLauncher(t, public, releases)
+		write(t, installed, "the launcher, build 7")
+		starts = &atomic.Int32{}
+		tl.start = func(exe, line, dir string) (game, error) {
+			starts.Add(1)
+			return &fakeGame{}, nil
+		}
+		tl.stays = true
+		done := make(chan int, 1)
+		go func() { done <- tl.run(context.Background(), []string{l.link() + with}) }()
+		return tl, l, releases, starts, func(what string) link {
+			t.Helper()
+			select {
+			case code := <-done:
+				if code != 0 || !tl.handed || len(tl.reran) != 1 {
+					t.Fatalf("%s: %d, handed on %v, ran again %q\n%s", what, code, tl.handed, tl.reran, tl.out)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("%s: the launcher did not end for its later release\n%s", what, tl.out)
+			}
+			got, err := parseLink(strings.TrimPrefix(tl.reran[0], installed+" "))
+			if err != nil {
+				t.Fatalf("%s: the launcher ran its later release with %q: %v", what, tl.reran[0], err)
+			}
+			return got
+		}
+	}
+
+	// a room's link, and then a press of Launch game for a map
+	tl, l, releases, starts, handed := staying("")
+	eventually(t, "the launcher got the PC ready", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.ready) > 0 && l.ready[len(l.ready)-1]
+	})
+	releases.publish(t, key, 8, "the launcher, build 8")
+	press, _ := parseLink(l.link())
+	press.solo, press.of, press.mapName = true, "t6", "zm_transit"
+	notePress(tl.home, press)
+	tl.solo <- struct{}{}
+	if got := handed("a press to play alone"); got != press || starts.Load() != 0 {
+		t.Errorf("a press to play alone: the later release got the link %+v, and not %+v, after %d starts", got, press,
+			starts.Load())
+	}
+
+	// a link to play alone, and then a server that takes the launcher no more while it waits
+	_, l, releases, starts, handed = staying("&solo=1&name=Ann&of=t6&map=zm_transit&get=1")
+	eventually(t, "the game started alone", func() bool { return starts.Load() == 1 })
+	time.Sleep(100 * time.Millisecond) // the game closed, and the launcher waits for its player
+	releases.publish(t, key, 8, "the launcher, build 8")
+	l.mu.Lock()
+	l.refuse = http.StatusUpgradeRequired
+	l.mu.Unlock()
+	rests, _ := parseLink(l.link() + "&name=Ann&of=t6")
+	if got := handed("a launcher that waits"); got != rests {
+		t.Errorf("a launcher that waits: the later release got the link %+v, and not %+v", got, rests)
+	}
+
+	// the link's server, key and name stay as they are, whatever the name has in it
+	first := "zombies-launcher://Zombies.Example.com:8443/play?solo=1&name=Ann+B%22&key=0123456789abcdef&tls=0&of=t7" +
+		"&map=zm_tomb&get=1"
+	want, _ := parseLink(first)
+	want.solo, want.of, want.mapName, want.get = false, "t6", "", false
+	if got, err := parseLink(asking(first, false, link{of: "t6"})); err != nil || got != want {
+		t.Errorf("a link that asks for Black Ops II and no game: %+v, %v, and not %+v", got, err, want)
 	}
 }

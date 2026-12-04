@@ -421,7 +421,7 @@ func removeLater(exe, dir string) error {
 	return cmd.Process.Release()
 }
 
-// rerun starts the launcher again with the same link, in this launcher's window, and leaves it running there.
+// rerun starts the launcher again with a link, in this launcher's window, and leaves it running there.
 func rerun(exe, link string) error {
 	cmd := exec.Command(exe, link)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

@@ -89,6 +89,32 @@ func parseLink(s string) (link, error) {
 	return l, nil
 }
 
+// asking returns the link s as one that asks for what its player asks for now: to play alone or not (solo), and the
+// title and the map of asked, with its press of a Download button. The link's server, key and name stay. A launcher
+// runs the launcher of a later release with that link, in place of its own (renew): a press since its own link may
+// have asked for another game.
+func asking(s string, solo bool, asked link) string {
+	u, err := url.Parse(s)
+	if err != nil {
+		return s
+	}
+	q := u.Query()
+	set := func(name, value string) {
+		if value == "" {
+			q.Del(name)
+		} else {
+			q.Set(name, value)
+		}
+	}
+	flag := map[bool]string{true: "1"}
+	set("solo", flag[solo])
+	set("of", asked.of)
+	set("map", asked.mapName)
+	set("get", flag[asked.get])
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
 // A player has one launcher on a server (single). When they press a button of the page while it runs, the launcher
 // that the press's link starts only signals the one that runs (press), and a signal carries nothing. So it first
 // leaves a note of what the link asks for, the title and the map, in the launcher's folder, for the launcher that
