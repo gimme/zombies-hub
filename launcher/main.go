@@ -1308,7 +1308,7 @@ type staying struct {
 var aloneStarts = 15 * time.Second
 
 // launching is what the room's button says while the player's game launches (stayWith).
-const launching = "Launching the game"
+const launching = launcherapi.Launching
 
 // stayWith is stay, from the start of the player's game g: from the folder from, which the run found as dir, into the
 // room's game to, with Plutonium of the revision rev. For a game alone (alone), to is nil: the game is at its menu,

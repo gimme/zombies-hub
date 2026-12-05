@@ -1148,3 +1148,56 @@ func TestLauncherPlayLeave(t *testing.T) {
 		}
 	}
 }
+
+// From when a room's game begins, the page of a player whose launcher runs with the PC ready is told that the
+// launcher launches the game, though the launcher has not said so yet: it starts the player's game by itself, and
+// the room's button is not to offer to join by hand for that moment. What the launcher reports from then on counts,
+// also that it is at nothing, as it is once the player's game has left the room's game. A launcher that has not said
+// that the PC is ready is taken to launch nothing.
+func TestLauncherIsTakenToLaunchAsTheGameBegins(t *testing.T) {
+	for _, ready := range []bool{true, false} {
+		l, _ := t6Lobby(t)
+		h := &web{lobby: l, publicPort: 4000}
+		ann := l.hello("", "Ann")
+		a := ann.Token
+		if err := do(l, a, "create", "map", "zm_standard_town"); err != "" {
+			t.Fatal(err)
+		}
+		doing := func() string { return l.viewOf(a).You.LauncherDoing }
+		report := func(body string) {
+			t.Helper()
+			if rsp, _ := asLauncher(h, http.MethodPost, "/launcher/files", ann.Key, body); rsp.StatusCode != http.StatusOK {
+				t.Fatalf("the report %s: %s", body, rsp.Status)
+			}
+		}
+		call := "/launcher/play"
+		if ready {
+			call += "?ready=1"
+		}
+		if rsp, _ := asLauncher(h, http.MethodGet, call, ann.Key, ""); rsp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %s", call, rsp.Status)
+		}
+		report(`{"doing":"Checking files"}`)
+		report(`{}`)
+		if said := doing(); said != "" {
+			t.Errorf("ready %v, in a room with no game: the launcher is said to be at %q", ready, said)
+		}
+		readyAll(l, a)
+		waitView(t, l, a, "the room's game", func(v view) bool { return v.Room.State != "open" })
+		want := ""
+		if ready {
+			want = launcherapi.Launching
+		}
+		if said := doing(); said != want {
+			t.Errorf("ready %v, as the room's game begins: the launcher is said to be at %q, and not %q", ready, said, want)
+		}
+		report(`{"doing":"Restarting Wine"}`)
+		if said := doing(); said != "Restarting Wine" {
+			t.Errorf("ready %v: the launcher said that it restarts Wine, and is said to be at %q", ready, said)
+		}
+		report(`{}`)
+		if said := doing(); said != "" {
+			t.Errorf("ready %v: the launcher said that it is at nothing, and is said to be at %q", ready, said)
+		}
+	}
+}

@@ -960,7 +960,7 @@ func (l *lobby) view(p *player) view {
 	v := view{You: youView{ID: p.id, Name: p.asked, Avatar: l.avatar(p), Picture: l.pictureShown(p),
 		DiscordAvatar: p.discordAvatar(), Windows: p.shown.windows, Ready: l.isReady(p),
 		Launcher: l.launcherOpen(p), LauncherReady: l.launcherReady(p), LauncherGame: l.launcherGame(p),
-		LauncherFailed: p.launcher.Failed, LauncherDoing: p.launcher.Doing,
+		LauncherFailed: p.launcher.Failed, LauncherDoing: l.launcherDoing(p),
 		LauncherOld: p.launcher.old || p.launcher.Setup},
 		Size: l.roomSize, MinPlayers: l.minPlayers, Mods: modList, Pictures: l.picturesShown, Rooms: []roomItem{},
 		Full: l.full(), DefaultMap: l.mapName("")}

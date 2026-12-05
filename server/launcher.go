@@ -761,6 +761,27 @@ func (l *lobby) launcherReady(p *player) bool {
 	return p.room == nil || !pcTitle(titleOf(p.room.mapName)) || p.launcher.of == titleOf(p.room.mapName)
 }
 
+// launcherDoing returns what p's launcher does now, for the button of p's page: what the launcher last reported, or
+// that it launches the game (launcherapi.Launching) where it is about to and has not said so yet.
+//
+// A launcher that runs, with the PC ready, starts its player's game as soon as it hears of the room's game, and
+// reports that once the game's program runs (launcher/main.go: stayWith), or, on a Mac whose Wine has to start anew
+// first, that Wine does. Until that report, the page knew only of a launcher at nothing in a room whose game runs,
+// and offered to join the game by hand for that moment, at every start of a game. That offer is for a launcher that
+// starts nothing by itself: one whose try failed, one whose PC lacks the map, and one whose player's game left the
+// room's game, which has reported since that game began. The caller holds l.mu.
+func (l *lobby) launcherDoing(p *player) string {
+	if p.launcher.Doing != "" {
+		return p.launcher.Doing
+	}
+	r := p.room
+	if r == nil || !ownPC(r.game) || r.game.ending != "" || !l.launcherReady(p) || p.launcher.Failed != "" ||
+		l.missing(p) || !p.launcher.at.Before(r.game.began) {
+		return ""
+	}
+	return launcherapi.Launching
+}
+
 // launcherGame reports whether p's launcher runs and has said that it started the player's game, which runs: the
 // game of the title of p's room, when that is a PC room, as for launcherReady. Their room then offers no launch of
 // the game. The caller holds l.mu.

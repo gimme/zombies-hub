@@ -248,6 +248,11 @@ type Press struct {
 	Get  bool   `json:"get,omitempty"`
 }
 
+// Launching is what a launcher reports that it does (Report.Doing) while its player's game launches. The server says
+// it of a launcher that is about to, from when the room's game begins until the launcher has reported
+// (server/launcher.go: launcherDoing).
+const Launching = "Launching the game"
+
 // Report is how the launcher is doing, for the player's page. The page is where a launcher in the tray shows things.
 type Report struct {
 	Running bool  `json:"running"` // the launcher downloads the game files now
@@ -257,7 +262,8 @@ type Report struct {
 	// the launcher tries again.
 	Failed string `json:"failed,omitempty"`
 	// Doing is what the launcher does now to prepare the PC, other than downloading, in a few words for the room's
-	// button ("Updating Plutonium"). It is "" when there is nothing to show.
+	// button ("Updating Plutonium"). It is "" when there is nothing to show. While the player's game launches it is
+	// Launching.
 	Doing string `json:"doing,omitempty"`
 	// Setup is set when the launcher can't play because what installed it on the player's computer is older than the
 	// launcher needs: on a Mac, the script that runs it in Wine (launcher/mac.sh), or the setup that the script made,
