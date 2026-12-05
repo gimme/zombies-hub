@@ -230,7 +230,7 @@ test('a Mac is shown the line that installs the launcher from Terminal', async (
   await ann.waitForTimeout(2500); // past a PC's wait
   await expect(ann.locator('#ready')).toHaveText('Connecting...');
   await expect(ann.locator('#pcmachow')).toHaveText(
-    'Nothing happened? Install Zombies Launcher with this line in Terminal:', { timeout: 10000 });
+    'Nothing happened? Install Zombies Launcher with this line in Terminal:', { timeout: 20000 });
   await expect(ann.locator('#ready')).toHaveText('Connect');
 
   // a launcher that the Mac's script is too old for (launcher/mac.go) says so, and ends: the room shows the line again,

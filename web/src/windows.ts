@@ -234,13 +234,20 @@ export function onPC(v: View, of: string): OnPC | null {
 // How long a click waits for a sign of the launcher, where the browser asked nothing. A launcher that starts tells
 // the server so at once, before it looks for a later release of itself (internal/launcherapi: POST
 // /launcher/started), which a program that Windows starts does in well under a second. A launcher of a release
-// before that call says it only after its look at GitHub, a second or so later. On a Mac, Wine starts first, and the
-// launcher said so two seconds after the click on the one Mac that was timed. A sign that comes late still takes the
-// line that installs the launcher away (launcherSeen).
-const LAUNCHER_WAIT = onMac ? 4000 : 1500;
+// before that call says it only after its look at GitHub, a second or so later. On a Mac, Wine starts first. Where a
+// Wine ran still, the launcher said so within two seconds of the click. Where none did, Wine ran its own start-up
+// program before the launcher, and the launcher called the server four seconds after the click, and eight and a half
+// after the first click of a day (an M3 Pro, in December 2026). With a wait of four seconds, the button of such a
+// click was Connect again before the launcher showed itself, and then said once more that the launcher connects. A
+// sign that comes late still takes the line that installs the launcher away (launcherSeen).
+const LAUNCHER_WAIT = onMac ? 10000 : 1500;
 // How long the button goes on saying that the launcher starts once a question is answered, which the page takes it to
-// be when it has the focus again. A player who answered no then has the button back.
-const LAUNCHER_ANSWERED = onMac ? 6000 : 5000;
+// be when it has the focus again: on a Mac, as long as a launcher has to start there. A player who answered no then
+// has the button back.
+const LAUNCHER_ANSWERED = onMac ? LAUNCHER_WAIT : 5000;
+// How long a launcher that runs has to show that it took a click, which the server hands it (openLauncher). Nothing
+// starts for it, on a Mac either.
+const LAUNCHER_TAKES = 5000;
 // How long it says so at most, for a question that stays open: from the click, or from when the page last lost the
 // focus.
 const LAUNCHER_LIMIT = 60000;
@@ -293,7 +300,7 @@ export function openLauncher(solo = false, of = '', map = '', get = false): void
       launcherOpening = false;
       page.redraw();
     };
-    const timer = window.setTimeout(over, LAUNCHER_ANSWERED);
+    const timer = window.setTimeout(over, LAUNCHER_TAKES);
     stopWatching = () => clearTimeout(timer);
     launcherOpening = true;
     page.redraw();
