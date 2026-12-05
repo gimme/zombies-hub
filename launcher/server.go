@@ -525,13 +525,18 @@ func (s *server) report(ctx context.Context, r launcherapi.Report) {
 
 // fail records what the launcher's try failed at, and reports it to the server, whose page shows it. With "", it
 // takes the last failure back, for a new try. setup marks a failure for which the player has to install the launcher
-// again (launcherapi.Report: Setup). It sends nothing to a server that the player has not agreed to play on (start).
+// again (launcherapi.Report: Setup). It sends nothing to a server that the player has not agreed to play on (start),
+// and nothing where it has nothing new to say: a report takes the place of the one before it, and a try with no
+// failure to take back leaves the server what it has, such as what a launcher that ended for Wine to start anew said
+// that it does (restarting).
 func (s *server) fail(ctx context.Context, text string, setup bool) {
+	setup = setup && text != ""
 	s.mu.Lock()
-	s.failed, s.setup = text, setup && text != ""
+	same := s.failed == text && s.setup == setup
+	s.failed, s.setup = text, setup
 	s.mu.Unlock()
-	if s.started.Load() {
-		s.report(ctx, launcherapi.Report{Failed: text, Setup: setup && text != ""})
+	if s.started.Load() && !same {
+		s.report(ctx, launcherapi.Report{Failed: text, Setup: setup})
 	}
 }
 

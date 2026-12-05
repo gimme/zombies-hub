@@ -148,6 +148,10 @@ func TestMacLauncherEndsForWineToStartAnew(t *testing.T) {
 				t.Errorf("%s: the launcher reported a failure: %q", c.what, r.Failed)
 			}
 		}
+		// A launcher that ends for Wine says so last, for the room's button.
+		if n := len(l.reports); c.code == againStatus && (n == 0 || l.reports[n-1].Doing != restarting) {
+			t.Errorf("%s: the launcher's reports, of which the last is to say that Wine starts again: %+v", c.what, l.reports)
+		}
 		l.mu.Unlock()
 		if lost := strings.Contains(tl.out.String(), "Wine starts again"); lost != (c.code == againStatus) {
 			t.Errorf("%s: the log says that Wine starts again: %v\n%s", c.what, lost, tl.out)
@@ -223,6 +227,26 @@ func TestMacLauncherGoesOnWithThePressOnceWineStartedAnew(t *testing.T) {
 	}
 	if solo, asked := leftOff(tl.home, link); solo || asked != link {
 		t.Errorf("with nothing left, the launcher goes on with %+v, alone: %v", asked, solo)
+	}
+}
+
+// A try reports its failure, and the next try takes it back. A try with no failure to take back reports nothing: a
+// report takes the place of the one before it, and the server is to keep what a launcher that ended for Wine to
+// start anew said that it does, until the launcher that was run again has a step of its own to say.
+func TestOnlyAFailureThatChangesIsReported(t *testing.T) {
+	l := newFakeServer(t)
+	s := newServer(link{base: l.srv.URL, key: l.key}, newClient())
+	s.started.Store(true)
+	ctx := context.Background()
+	s.fail(ctx, "", false)
+	s.fail(ctx, "No game.", false)
+	s.fail(ctx, "No game.", false)
+	s.fail(ctx, "", false)
+	s.fail(ctx, "", false)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if want := []launcherapi.Report{{Failed: "No game."}, {}}; !slices.Equal(l.reports, want) {
+		t.Errorf("the reports: %+v, and not %+v", l.reports, want)
 	}
 }
 

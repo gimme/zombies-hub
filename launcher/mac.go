@@ -121,6 +121,11 @@ const (
 	againEnv    = "ZOMBIES_LAUNCHER_AGAIN"
 )
 
+// restarting is what the room's button says while Wine starts anew: a launcher that stays reports it as it ends for
+// that (serve), and the server has it until the launcher that the script runs next reports what it does. Without
+// it, the button of a room whose game runs offered to join the game by hand for those seconds.
+const restarting = "Restarting Wine"
+
 // wineKnowsScreens returns errScreens for a launcher on a Mac whose Wine has lost the Mac's main screen (screens). A
 // launcher calls it before it starts a game.
 //

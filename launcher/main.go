@@ -599,8 +599,9 @@ func (la *launcher) serve(ctx context.Context, url string) int {
 			return 0
 		case errors.Is(err, errScreens):
 			// The script runs the launcher again, in a Wine that starts anew (wineKnowsScreens). That launcher goes on
-			// with what this run was for.
+			// with what this run was for. Until it says what it does, the room's button says why nothing starts yet.
 			leaveOff(la.home, solo, asked)
+			la.doing(ctx, srv, restarting)
 			return againStatus
 		case ends(err) || setup:
 			return 1
