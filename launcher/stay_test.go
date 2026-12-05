@@ -250,21 +250,32 @@ func TestOnlyAFailureThatChangesIsReported(t *testing.T) {
 	}
 }
 
+// screensTestEnv has the tests' own program stand in for the launcher's when that is asked about the screens
+// (screensArg): it ends at once with the exit status that the variable names, and runs no test (TestMain). A stand-in
+// that is a script would run on Linux alone, and the launcher is a Windows program.
+const screensTestEnv = "ZOMBIES_TEST_SCREENS"
+
+func TestMain(m *testing.M) {
+	if status, err := strconv.Atoi(os.Getenv(screensTestEnv)); err == nil && len(os.Args) == 2 && os.Args[1] == screensArg {
+		os.Exit(status)
+	}
+	os.Exit(m.Run())
+}
+
 // Only the answer of the launcher's own program says that Wine has lost the main screen (screensAsked): not a
 // program that failed, one that Windows ended, or none.
 func TestScreensAsked(t *testing.T) {
-	dir := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for status, known := range map[int]bool{0: true, 1: true, 2: true, againStatus: false} {
-		exe := filepath.Join(dir, "program-"+strconv.Itoa(status))
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\n[ \"$1\" = "+screensArg+" ] || exit 9\nexit "+
-			strconv.Itoa(status)+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		t.Setenv(screensTestEnv, strconv.Itoa(status))
 		if screensAsked(exe) != known {
 			t.Errorf("a program that ends with %d: Wine knows the screens: %v", status, !known)
 		}
 	}
-	if !screensAsked(filepath.Join(dir, "none")) {
+	if !screensAsked(filepath.Join(t.TempDir(), "none")) {
 		t.Error("with no program to ask, Wine has lost the screens")
 	}
 }
