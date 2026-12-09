@@ -228,6 +228,32 @@ func TestUpdateOnlyForReleases(t *testing.T) {
 	}
 }
 
+// A link to play alone with no server has the launcher look for no later release of itself: its game needs nothing of
+// a server, and the look would have the game wait for GitHub, which a PC with no internet can't reach. The launcher
+// starts the game as the build it is, and takes the release at its next link with a server.
+func TestNoUpdateWithNoServer(t *testing.T) {
+	public, private, _ := release.NewKey()
+	key, _ := release.ParsePrivate(private)
+	releases := newFakeReleases(t)
+	releases.publish(t, key, 8, "the launcher, build 8")
+	tl, installed, l := updatingLauncher(t, public, releases)
+	write(t, installed, "the launcher, build 7")
+	alone := strings.Replace(l.link(), "key="+l.key, "solo=1&name=Ann", 1)
+	if code := tl.run(context.Background(), []string{alone}); code != 0 || tl.handed || len(tl.started) != 1 {
+		t.Fatalf("a link with no server: %d, handed on %v, started %+v\n%s", code, tl.handed, tl.started, tl.out)
+	}
+	if asked := releases.requests(); len(asked) != 0 || read(t, installed) != "the launcher, build 7" {
+		t.Errorf("for a link with no server, the launcher asked its releases for %q, and is %q", asked,
+			read(t, installed))
+	}
+	tl.again("")
+	if code := tl.run(context.Background(), []string{l.link()}); code != 0 || !tl.handed ||
+		read(t, installed) != "the launcher, build 8" {
+		t.Errorf("the next link with a server: %d, handed on %v, and the launcher is %q\n%s", code, tl.handed,
+			read(t, installed), tl.out)
+	}
+}
+
 // The launcher sends its version with every call. A server that doesn't take it gets no more calls: the launcher
 // looks for a later release, takes it when there is one, and else says where the latest release is, and ends.
 func TestTooOldForTheServer(t *testing.T) {

@@ -29,7 +29,8 @@
 //     launcher's maker (update.go). It looks once each time it goes to play, before it asks the server anything. A
 //     server that takes only later versions (launcherapi.MinVersion) so turns none of the older one's calls away, and
 //     the player's room has nothing to say of it. When the server doesn't take the launcher and there is no later
-//     release, the launcher ends, and says where the latest release is.
+//     release, the launcher ends, and says where the latest release is. It looks for no release for a link to play
+//     alone with no server: that game needs nothing of a server, and would only wait for GitHub.
 //   - on a Mac, ends when the script that runs it there is older than the launcher needs (mac.go). The player's room
 //     then shows the line for Terminal that installs the launcher again.
 //   - asks the server what to play (launcherapi: GET /launcher/play), with the player's key and its own version. It
@@ -829,9 +830,11 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 	}
 	// A launcher that left a game open, as it went over to its other title (keep), does not replace itself now: the
 	// launcher that took its place would know nothing of that game, and would start it a second time. It does once
-	// the server takes this build no more (below).
+	// the server takes this build no more (below). Nor does a launcher look for a later release for a link with no
+	// server: its game needs nothing of a server, and the look would have the game wait for GitHub, which a PC with
+	// no internet can't reach. It takes the release at its next link with a server.
 	keeps := la.keeping()
-	if !keeps {
+	if !keeps && !offline {
 		if again, err := renew(); again || err != nil {
 			return err
 		}
