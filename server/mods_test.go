@@ -158,17 +158,62 @@ func TestModOptions(t *testing.T) {
 // A title's games have the mods that are for it: Black Ops II has no mod of Grief, which is a mode of its own there.
 func TestModsOfTitle(t *testing.T) {
 	on := []string{"uniquewallweapons", "grief", "zombiecap=32"}
-	if kept, not := modsOf(t5, on); !slices.Equal(kept, on) || not != "" {
-		t.Errorf("the mods of a T5 game: %v, without %q", kept, not)
+	if kept, not := modsOf("zombie_theater", on); !slices.Equal(kept, on) || not != nil {
+		t.Errorf("the mods of a T5 game: %v, without %+v", kept, not)
 	}
-	if kept, not := modsOf(t6, on); !slices.Equal(kept, []string{"uniquewallweapons", "zombiecap=32"}) || not != "Grief" {
-		t.Errorf("the mods of a T6 game: %v, without %q", kept, not)
+	if kept, not := modsOf("zm_standard_town", on); !slices.Equal(kept, []string{"uniquewallweapons", "zombiecap=32"}) ||
+		not == nil || not.Name != "Grief" {
+		t.Errorf("the mods of a T6 game: %v, without %+v", kept, not)
 	}
 	if dvar, value := t6ModDvar("zombiecap=32"); dvar != "zombies_mod_zombiecap" || value != "32" {
 		t.Errorf("Zombie Cap's dvar in a T6 game: %s %s", dvar, value)
 	}
 	if dvar, value := t6ModDvar("uniquewallweapons"); dvar != "zombies_mod_uniquewallweapons" || value != "1" {
 		t.Errorf("Unique Wall Weapons' dvar in a T6 game: %s %s", dvar, value)
+	}
+}
+
+// Starting Round is a mod with options of Black Ops II's games, on its maps of co-op and of Grief: Turned counts no
+// rounds. A game without it starts on round 1.
+func TestStartingRound(t *testing.T) {
+	for _, c := range []struct {
+		names []string
+		want  []string
+		round int
+		err   string
+	}{
+		{nil, nil, 1, ""},
+		{[]string{"startround=20"}, []string{"startround=20"}, 20, ""},
+		{[]string{"startround=5", "zombiecap=32"}, []string{"zombiecap=32", "startround=5"}, 5, ""},
+		{[]string{"startround=1"}, nil, 1, ""}, // the game's own
+		{[]string{"startround=30"}, []string{"startround=30"}, 30, ""},
+		{[]string{"startround=31"}, nil, 1, "Starting Round can't be 31."},
+		{[]string{"startround"}, nil, 1, "There is no mod startround."},
+	} {
+		on, err := modsNamed(c.names)
+		said := ""
+		if err != nil {
+			said = err.Error()
+		}
+		if said != c.err || !slices.Equal(on, c.want) || startRound(on) != c.round {
+			t.Errorf("the mods named %v: %v, round %d, %q; want %v, round %d, %q", c.names, on, startRound(on), said,
+				c.want, c.round, c.err)
+		}
+	}
+	on := []string{"uniquewallweapons", "startround=20"}
+	for mapName, want := range map[string][]string{
+		"zm_classic_tomb": on, "zm_standard_town": on, "zm_grief_town": on,
+		"zm_cleansed_diner": {"uniquewallweapons"}, "zombie_theater": {"uniquewallweapons"}, "zm_zod": nil,
+	} {
+		kept, not := modsOf(mapName, on)
+		if !slices.Equal(kept, want) || (not == nil) != (len(kept) == len(on)) {
+			t.Errorf("the mods of a game on %s: %v, without %+v", mapName, kept, not)
+		}
+	}
+	// the page is told which games can't have it
+	start := modList[slices.IndexFunc(modList, func(m mod) bool { return m.ID == "startround" })]
+	if text, _ := json.Marshal(start); !strings.Contains(string(text), `"titles":["t6"],"not":["turned"]`) {
+		t.Errorf("the mod the page is told: %s", text)
 	}
 }
 

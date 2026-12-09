@@ -1,5 +1,6 @@
 // A room's mods: its host sets them in the Mods tab, the others see how they are set and can't change them, Grief puts
-// the players in two teams, and the room's game has them on its command line. A room has the mods that its game has.
+// the players in two teams, and the room's game has them on its command line. A room has the mods that its game has,
+// and that its mode has: Black Ops II's Starting Round is none of Turned's.
 import { expect, joinRoom, makeRoom, playRoomGame, test } from '../fixtures';
 import type { Page } from '@playwright/test';
 
@@ -55,7 +56,8 @@ test('the host turns mods on, the others see them, and the game has them', async
     '\\+set bo1_mod_grief 1 \\+set bo1_mod_zombiecap 32 '));
 });
 
-test("a room has the mods of its game: Black Ops II has no Grief, which is a mode there", async ({ player }) => {
+test("a room has the mods of its game: Black Ops II has no Grief, which is a mode there, and has Starting Round, " +
+  'but for Turned', async ({ player }) => {
   const ann = await player('Ann');
   await makeRoom(ann);
   await ann.locator('#tabmods').click();
@@ -65,16 +67,27 @@ test("a room has the mods of its game: Black Ops II has no Grief, which is a mod
   }
   await expect(ann.locator('#modcount')).toHaveText('3');
 
-  // the room keeps the mods that its new game has, and the tab has those alone
+  // the room keeps the mods that its new game has, and the tab has that game's alone: Starting Round is one of them
   await ann.locator('#tabsettings').click();
   await ann.locator('#titlepick').getByRole('radio', { name: 'Black Ops II', exact: true }).click();
   await expect(ann.locator('#modcount')).toHaveText('2');
   await expect(ann.locator('#modsnames')).toHaveAttribute('title', 'Unique Wall Weapons, Zombie Cap 32');
   await ann.locator('#tabmods').click();
-  await expect(ann.locator('#panelmods .mod')).toHaveCount(2);
-  expect(await modsShown(ann)).toEqual(['2', 'true', '24 32*']);
-  await ann.locator('#panelmods .seg button:nth-child(1)').click();
+  await expect(ann.locator('#panelmods .mod')).toHaveCount(3);
+  expect(await modsShown(ann)).toEqual(['2', 'true', '24 32* 1* 5 10 15 20 30']);
+  await ann.locator('#panelmods .mod:nth-child(2) .seg button:nth-child(1)').click();
   await expect(ann.locator('#modsnames')).toHaveAttribute('title', 'Unique Wall Weapons');
+
+  // a room that goes to Turned, which counts no rounds, loses Starting Round, and its tab has it no more
+  await ann.locator('#panelmods .mod:nth-child(3) .seg button:nth-child(5)').click();
+  await expect(ann.locator('#modsnames')).toHaveAttribute('title', 'Unique Wall Weapons, Starting Round 20');
+  expect(await modsShown(ann)).toEqual(['2', 'true', '24* 32 1 5 10 15 20* 30']);
+  await ann.locator('#tabsettings').click();
+  await ann.locator('#versussetting .seg').getByRole('radio', { name: 'Turned' }).click();
+  await expect(ann.locator('#modsnames')).toHaveAttribute('title', 'Unique Wall Weapons');
+  await ann.locator('#tabmods').click();
+  await expect(ann.locator('#panelmods .mod')).toHaveCount(2);
+  expect(await modsShown(ann)).toEqual(['1', 'true', '24* 32']);
 
   // back on Black Ops, Grief is there again, and off
   await ann.locator('#tabsettings').click();

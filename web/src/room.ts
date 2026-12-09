@@ -36,7 +36,7 @@ import { checkLock, endNote, forgetOtherTab, lastEnd, lockElsewhere, otherTab } 
 import { act, ask, me, offline, view } from './lobby';
 import { showDesc, showMaps } from './mapgrid';
 import { lastTitle, mapInfo, mapShot } from './maps';
-import { modNames, modOn, modValue } from './mods';
+import { modNames, modOn, modsOf, modValue } from './mods';
 import { mayLeaveGame } from './question';
 import { bo1Settings } from './settings';
 import { store } from './storage';
@@ -88,8 +88,8 @@ export function showRoom(v: View, room: Room): void {
   $('vistext').classList.toggle('hidden', room.host);
   showOnOff($('vistext'), room.private);
   showRoomSize(v, room);
-  // The room's mods are those that the games of its title can have.
-  showRoomMods(v.mods.filter((m) => m.titles.includes(room.of)), room, open);
+  // The room's mods are those that the games of its title and versus can have.
+  showRoomMods(modsOf(v.mods, room.of, versusOf(map)), room, open);
   showPC(v, room);
 
   // The list has a row for each seat of the room, with an empty row for each seat that no one has. The list, and
@@ -571,6 +571,8 @@ function showRoomMods(mods: Mod[], room: Room, open: boolean): void {
       if (!(room.host && open)) {
         row.append(el('span', 'badge'));
       } else if (mod.options) {
+        // more than three options go under the mod's words where the two don't fit side by side (page.css)
+        row.classList.toggle('many', mod.options.length > 3);
         row.append(optionButtons({ name: mod.name, options: mod.options }, set));
       } else {
         const b = switchButton(mod.name);

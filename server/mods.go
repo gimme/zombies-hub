@@ -11,14 +11,18 @@ import (
 // one of their values, and it is off at the first, which is the game's own value. Any other mod is a switch: on or
 // off. A mod is for the games of some titles (Titles). In a Black Ops game it is a dvar on the engine's command line
 // (dvar, modArgs), and the engine implements it. In a Black Ops II game it is a dvar in the game's config, and the
-// server's script implements it (t6.go: t6ModDvar, t6Script).
+// server's script implements it (t6.go: t6ModDvar, t6Script). Starting Round is the game's own there, and the game's
+// settings have it (t6Prepare).
 type mod struct {
 	ID      string      `json:"id"`
 	Name    string      `json:"name"`
 	Desc    string      `json:"desc"`
 	Options []modOption `json:"options,omitempty"`
 	Titles  []string    `json:"titles"` // the IDs of the titles whose games can have it
-	dvar    string      // the engine's dvar of it, in a Black Ops game
+	// Not has the kinds of versus (title.go: mapEntry.versus) whose games can't have it, of a title whose other games
+	// can.
+	Not  []string `json:"not,omitempty"`
+	dvar string   // the engine's dvar of it, in a Black Ops game
 }
 
 // modOption is one of the values of a mod with options.
@@ -40,21 +44,46 @@ var modList = []mod{
 		Options: []modOption{{Value: 24}, {Value: 32}},
 		Titles:  []string{t5, t6},
 		dvar:    "bo1_mod_zombiecap"}, // s_scrZombieCap
+	// The round a Black Ops II game starts on is a setting of the game's own (startRound, which takes 1 to 31), on
+	// every map. The level starts each player with 500 points for each round of it, and its zombies are that round's
+	// (maps/mp/zombies/_zm.gsc: init_levelvars). So a game that starts past round 1 sets no records (leaderboards.go:
+	// room.records). Turned counts no rounds.
+	{ID: "startround", Name: "Starting Round", Desc: "The round the game starts on.",
+		Options: []modOption{{Value: 1}, {Value: 5}, {Value: 10}, {Value: 15}, {Value: 20}, {Value: 30}},
+		Titles:  []string{t6}, Not: []string{turned}},
 }
 
-// modsOf returns those of the mods in on, as modsNamed returns them, that the games of the title can have, and the
-// name of the first that they can't have, or "".
-func modsOf(title string, on []string) (kept []string, not string) {
+// can reports whether a game on the map can have the mod: the map's title is one of the mod's, and the map's versus
+// is none that the mod leaves out (Not).
+func (m mod) can(mapName string) bool {
+	return slices.Contains(m.Titles, titleOf(mapName)) && !slices.Contains(m.Not, versusOf(mapName))
+}
+
+// modsOf returns those of the mods in on, as modsNamed returns them, that a game on the map can have, and the first
+// mod that it can't have, or nil.
+func modsOf(mapName string, on []string) (kept []string, not *mod) {
 	for _, name := range on {
 		id, _, _ := strings.Cut(name, "=")
-		m := modList[slices.IndexFunc(modList, func(m mod) bool { return m.ID == id })]
-		if slices.Contains(m.Titles, title) {
+		m := &modList[slices.IndexFunc(modList, func(m mod) bool { return m.ID == id })]
+		if m.can(mapName) {
 			kept = append(kept, name)
-		} else if not == "" {
-			not = m.Name
+		} else if not == nil {
+			not = m
 		}
 	}
 	return kept, not
+}
+
+// startRound returns the round that a game with the mods in on starts on, as modsNamed returns them: Starting Round's
+// value, or 1 for a game without it.
+func startRound(on []string) int {
+	for _, name := range on {
+		if value, ok := strings.CutPrefix(name, "startround="); ok {
+			round, _ := strconv.Atoi(value)
+			return round
+		}
+	}
+	return 1
 }
 
 // modsNamed returns the mods a room has, from the mods named in names. A name is a mod's ID, with "=" and a value

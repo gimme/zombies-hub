@@ -1,10 +1,21 @@
 import { expect, test } from 'vitest';
 import type { Mod } from './api';
-import { modNames, modOn, modValue } from './mods';
+import { modNames, modOn, modsOf, modValue } from './mods';
 
 const grief: Mod = { id: 'grief', name: 'Grief', desc: '', titles: ['t5'] };
 const cap: Mod = { id: 'cap', name: 'Zombie Cap', desc: '', options: [{ value: 24 }, { value: 32 }, { value: 48 }],
   titles: ['t5', 't6'] };
+const start: Mod = { id: 'start', name: 'Starting Round', desc: '', options: [{ value: 1 }, { value: 20 }],
+  titles: ['t6'], not: ['turned'] };
+
+test("a room's mods are those of its title, but for the ones that leave out its versus", () => {
+  const ids = (of: string, versus: string) => modsOf([grief, cap, start], of, versus).map((m) => m.id);
+  expect(ids('t5', '')).toEqual(['grief', 'cap']);
+  expect(ids('t6', '')).toEqual(['cap', 'start']);
+  expect(ids('t6', 'grief')).toEqual(['cap', 'start']);
+  expect(ids('t6', 'turned')).toEqual(['cap']);
+  expect(ids('t7', '')).toEqual([]);
+});
 
 test('a switch is on when the room names it', () => {
   expect(modValue(['grief'], grief)).toBe(true);

@@ -443,6 +443,9 @@ func TestT6Room(t *testing.T) {
 			t.Errorf("the game's settings lack %s:\n%s", line, gts)
 		}
 	}
+	if strings.Contains(string(gts), "startRound") {
+		t.Errorf("the settings of a game without Starting Round set its round:\n%s", gts)
+	}
 	rcon := string(regexp.MustCompile(`rcon_password "(\w+)"`).FindSubmatch(cfg)[1])
 
 	// a game from an address no page of the room's calls from is no one's
@@ -1524,6 +1527,70 @@ func TestT6Turned(t *testing.T) {
 	}
 	if rounds, _ := recordsOf(l, a); len(rounds) != 0 {
 		t.Errorf("Ann's records of a game of Turned: %+v", rounds)
+	}
+}
+
+// A room's game of Black Ops II that starts on a later round: Starting Round is a mod of that game's maps of co-op and
+// of Grief, and a room that goes to another map loses it. The game's settings have the round, as the game's own
+// setting of it. The game's rounds and its easter egg are no records, and its report is not kept: the room alone has
+// its result, which names the mod.
+func TestT6StartingRound(t *testing.T) {
+	l, target := t6Lobby(t)
+	l.maps = func() []string {
+		return []string{"zombie_theater", "zm_standard_town", "zm_classic_tomb", "zm_grief_town", "zm_cleansed_diner"}
+	}
+	a, b := l.hello("", "Ann").Token, l.hello("", "Bob").Token
+	do(l, a, "create", "map", "zombie_theater")
+	do(l, b, "join", "room", l.viewOf(a).Room.Code)
+	if err := setMods(l, a, "startround=20"); err != "Black Ops games can't have Starting Round." {
+		t.Errorf("a T5 room took Starting Round: %q", err)
+	}
+	do(l, a, "room", "map", "zm_cleansed_diner")
+	if err := setMods(l, a, "startround=20"); err != "Turned games can't have Starting Round." {
+		t.Errorf("a room of Turned took Starting Round: %q", err)
+	}
+	do(l, a, "room", "map", "zm_grief_town")
+	if err := setMods(l, a, "uniquewallweapons", "startround=20"); err != "" {
+		t.Fatal(err)
+	}
+	do(l, a, "room", "map", "zm_cleansed_diner")
+	if got := l.viewOf(b).Room.Mods; !slices.Equal(got, []string{"uniquewallweapons"}) {
+		t.Errorf("the mods of a room that went to a map of Turned: %v", got)
+	}
+	do(l, a, "room", "map", "zm_classic_tomb")
+	if err := setMods(l, a, "startround=20"); err != "" {
+		t.Fatal(err)
+	}
+
+	games := t6Playing(t, l, target, a, b)
+	home := t6Home(l, a)
+	cfg, _ := os.ReadFile(filepath.Join(home, "storage", "t6", "lobby.cfg"))
+	gts, _ := os.ReadFile(filepath.Join(home, "storage", "t6", "gamesettings", "lobby_gts.cfg"))
+	if !strings.Contains(string(cfg), `set zombies_mod_startround "20"`+"\n") {
+		t.Errorf("the game's config lacks the mod:\n%s", cfg)
+	}
+	// after the settings of the map's mode, which set the game's own round
+	if !strings.HasSuffix(string(gts), `ui_zm_mapstartlocation "tomb"`+"\ngts startRound 20\n") {
+		t.Errorf("the game's settings:\n%s", gts)
+	}
+	for _, said := range []string{"round 20", "egg 1", "round 21", "over 22"} {
+		games[0].Write([]byte("\xff\xff\xff\xff" + said))
+	}
+	res := waitView(t, l, a, "the room's report", func(v view) bool { return v.Room.Result != nil }).Room.Result
+	if res.Round != 22 || len(res.Players) != 2 || !slices.Equal(res.Mods, []string{"startround=20"}) {
+		t.Errorf("the report of a game that started on round 20: %+v", res)
+	}
+	waitView(t, l, a, "the room open", func(v view) bool { return v.Room.State == "open" })
+	for _, token := range []string{a, b} {
+		if rounds, eggs := recordsOf(l, token); len(rounds) != 0 || len(eggs) != 0 {
+			t.Errorf("records of a game that started on round 20: %+v, %+v", rounds, eggs)
+		}
+	}
+	l.mu.Lock()
+	reports, unsaved := len(l.reports), len(l.unsavedGames)
+	l.mu.Unlock()
+	if reports != 0 || unsaved != 0 {
+		t.Errorf("a game that started on round 20 left %d reports, %d of them to save", reports, unsaved)
 	}
 }
 

@@ -517,6 +517,11 @@ var t6Own = []string{"main", "players", "demos", "gamesettings", "scripts", "lob
 // Pack-a-Punch. A player who bled out holds nothing. Only guns: every player starts with grenades. A player with the
 // gun still sees the prompt, for its ammo. The purchase itself has no check, so two players who buy the same gun
 // within that tenth of a second both get it.
+//
+// Starting Round (zombies_mod_startround 20) is not the script's: the round is the game's own setting, which the
+// game's settings set (t6Prepare), and the level starts on it (maps/mp/zombies/_zm.gsc: init_levelvars, which also
+// gives each player 500 points for each round of it). The script only reports the round that the game's setting has,
+// for the game's log.
 const t6Script = `// zombies-server's (server/t6.go): the rounds, the scoreboard at each, the main quest done and its
 // side, help from earlier games, game over, its end played out, in Grief each player's team, and the room's mods
 main()
@@ -547,6 +552,9 @@ init()
 		level thread lobby_zombie_cap( getdvarint( "zombies_mod_zombiecap" ) - 24 );
 		printf( "zombies_lobby: mod zombiecap " + getdvarint( "zombies_mod_zombiecap" ) );
 	}
+
+	if ( getdvarint( "zombies_mod_startround" ) > 1 )
+		printf( "zombies_lobby: mod startround " + getgametypesetting( "startRound" ) );
 }
 
 // Zombie Cap: adds more to each limit that the level sets for the zombies alive at once, which is 24 or less. The
@@ -1037,7 +1045,9 @@ lobby_game_over()
 // names are separated by slashes, which no name has (rooms.go: nameUnsafe). The config also sets a dvar for each mod
 // that the game has (t6ModDvar), which the script reads.
 //
-// The second config, lobby_gts.cfg, has the game settings of the map, as Plutonium's server configs have them.
+// The second config, lobby_gts.cfg, has the game settings of the map, as Plutonium's server configs have them
+// (https://github.com/xerxes-at/T6ServerConfigs). A game with Starting Round (mods.go) has the round there too, as the
+// game's own setting of it (gts startRound), which the level reads as it starts.
 func (g *game) t6Prepare(ctx context.Context) error {
 	t := g.t6()
 	m, ok := t6Maps[t.mapName]
@@ -1110,6 +1120,9 @@ ui_gametype "%s"
 g_gametype "%s"
 ui_zm_mapstartlocation "%s"
 `, m.gametype, m.group, m.gametype, m.gametype, m.location)
+	if round := startRound(t.mods); round > 1 {
+		gts += fmt.Sprintf("gts startRound %d\n", round)
+	}
 	// The configs hold the passwords. Only the server and the game, which runs in the server's group, can read them.
 	if err := os.WriteFile(filepath.Join(storage, "lobby.cfg"), []byte(cfg), 0o640); err != nil {
 		return err

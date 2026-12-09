@@ -30,7 +30,9 @@ import (
 // can't hold both a duo's best and a squad's. So the server keeps its own records (record). It records a round when
 // the round begins, so the round counts however the game ends. Each record names the game that set it. The database
 // keeps every game's report (gameResult). The lobby has a report for as long as a record names it (keepGame), for the
-// page to show. A game with mods (mods.go) counts like any other, and its report names the mods.
+// page to show. A game with mods (mods.go) counts like any other, and its report names the mods. The one mod that
+// does not count is Starting Round: a game that starts past round 1 gives its players that round and its points, so
+// it sets no records, of rounds or of an easter egg, and the database keeps no report of it (room.records).
 //
 // The records are made from the games, and the database keeps none of them. A game's report has the round that each
 // of its players reached, also of a player who left before its end (gameLine), and each player's easter egg as an
@@ -125,13 +127,20 @@ func (p *player) keepEgg(mapName string, party int, seconds int64, game string) 
 	}
 }
 
+// records reports whether r's games set records, and have their reports kept: the games of co-op that start on round
+// 1. On a map of Grief or Turned the players play against each other. A game with Starting Round (mods.go) starts its
+// players on a later round, with that round's points.
+func (r *room) records() bool {
+	return versusOf(r.mapName) == coop && startRound(r.mods) == 1
+}
+
 // keepRounds records the round of res for each of rg's players whose character is in the game: the players that rg has
 // a line of the scoreboard for. The size of the party is the number of players that started the game. keepRounds also
 // keeps the report, with the part of every player who has been in the game (reach). It then clears the lines of the
-// scoreboard, so that the game's next lines are those of the players who are in it then. On a map of Grief or Turned
-// it keeps nothing, and only clears the lines. The caller holds l.mu.
+// scoreboard, so that the game's next lines are those of the players who are in it then. For a game that sets no
+// records (records) it keeps nothing, and only clears the lines. The caller holds l.mu.
 func (l *lobby) keepRounds(r *room, rg *roomGame, res *gameResult) {
-	if res.Round > 0 && rg.started && versusOf(r.mapName) == coop {
+	if res.Round > 0 && rg.started && r.records() {
 		for _, s := range rg.seats {
 			if _, ok := rg.stats[s.local.String()]; ok {
 				s.player.keepRound(r.mapName, len(rg.seats), res.Round, res.ID)

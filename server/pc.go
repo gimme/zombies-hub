@@ -278,7 +278,8 @@ func (rg *roomGame) pcWhose(code string, at *seat, name string) *seat {
 //
 // The game ends when the level ends: at game over, or 20 seconds after its last player left. At game over the room
 // gets the game's result, which the players' pages show while the players watch the game's end. A game of Grief or
-// Turned has a winner then (result), and its rounds are no records (keepRounds). Once the script
+// Turned has a winner then (result), and its rounds are no records (keepRounds). Neither are the rounds and the easter
+// egg of a game that started past round 1 (room.records). Once the script
 // reports that the end has played out, the server stops the game. That is a moment before the game would load the map
 // again for its players, who are to be back in their room instead. The game itself prints "map_rotate..." when it
 // rotates to its next map, which is the same map. That line ends the game too, for when the script did not report the
@@ -334,7 +335,7 @@ func (l *lobby) pcSaid(r *room, rg *roomGame, line string) {
 		}
 		return // the leaderboards are read when a page opens them
 	case ours && verb == "egg":
-		if rg.ending == "" && hasEgg(r.mapName) {
+		if rg.ending == "" && hasEgg(r.mapName) && r.records() {
 			l.pcEgg(r, rg, strings.Fields(arg))
 		}
 		return

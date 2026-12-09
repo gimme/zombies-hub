@@ -354,6 +354,12 @@ button.fold[aria-expanded=true] svg { transform: rotate(90deg); }
 .setting .seg { flex: none; }
 .setting .seg button { width: 50px; height: 34px; }
 .setting .seg button:disabled { color: #b7b0a5; opacity: 0.35; }
+/* a mod with many options for its host to pick among (Starting Round has six): the options under the mod's words
+   where the two don't fit side by side, and narrower where a line is too short for them */
+.setting.mod.many { flex-wrap: wrap; row-gap: 10px; }
+.setting.mod.many > span:first-child { flex-basis: 200px; }
+.setting.mod.many .seg { max-width: 100%; box-sizing: border-box; }
+.setting.mod.many .seg button { min-width: 0; flex: 0 1 50px; padding: 0; }
 /* the room's size has up to 8 of them, and its mode (showRoomVersus) has words for options, which change with it: the
    options under the setting's words where the two don't fit side by side, and the sizes narrower still where a line
    is too short for them */

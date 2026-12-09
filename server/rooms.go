@@ -375,7 +375,8 @@ type roomGame struct {
 // the result is how the game stood when its last round began. The engine adds a final down for each player to it,
 // because everyone goes down when a game ends. A game that ends in another way than game over has no later report.
 // The result names the mods the game had. A game with mods counts for a record like any other game
-// (leaderboards.go), and only its report shows that it had mods.
+// (leaderboards.go), and only its report shows that it had mods. A game that started past round 1 (Starting Round)
+// sets no records, and its result is the room's alone.
 type gameResult struct {
 	ID      string        `json:"id"` // the game's ID: the room's code and when the game started (gameID)
 	Map     string        `json:"map"`
@@ -1495,9 +1496,13 @@ func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, pr
 		if on, err = modsNamed(*mods); err != nil {
 			return err
 		}
-		t := l.title(cmp.Or(mapName, r.mapName))
-		if _, not := modsOf(t.id(), on); not != "" {
-			return fmt.Errorf("%s games can't have %s.", t.label(), not)
+		at := cmp.Or(mapName, r.mapName)
+		if _, not := modsOf(at, on); not != nil {
+			whose := l.title(at).label()
+			if slices.Contains(not.Titles, titleOf(at)) {
+				whose = versusName(versusOf(at)) // the title's games can have it, but for those of the map's versus
+			}
+			return fmt.Errorf("%s games can't have %s.", whose, not.Name)
 		}
 	}
 	if size != 0 {
@@ -1533,10 +1538,10 @@ func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, pr
 			r.size = most
 			log.Printf("server: room %s takes %d players, as many as %s takes", r.code, most, mapTitle(mapName))
 		}
-		// The room keeps the mods that the games of its new title can have.
-		if kept, not := modsOf(now.id(), r.mods); mods == nil && not != "" {
+		// The room keeps the mods that a game on its new map can have: those of the map's title and versus.
+		if kept, not := modsOf(mapName, r.mods); mods == nil && not != nil {
 			r.mods = kept
-			log.Printf("server: room %s has mods %v, on a %s map", r.code, kept, now.label())
+			log.Printf("server: room %s has mods %v, on %s", r.code, kept, mapTitle(mapName))
 		}
 		l.unready(r) // this also calls off a countdown to a game on the old map
 	}

@@ -100,6 +100,8 @@ export interface Mod {
   options?: { value: number }[];
   /** The ids of the titles whose games can have it. */
   titles: string[];
+  /** The kinds of versus (MapInfo.versus) whose games can't have it, of a title whose other games can. */
+  not?: string[];
 }
 
 /** The player who receives the view (server/rooms.go: youView). */

@@ -4,6 +4,13 @@
 // a mod, the mod is at its first option, which is the game's own value: it is off.
 import type { Mod } from './api';
 
+/**
+ * The mods that a room's games can have: those of the room's title (of), but for the ones that leave out the versus
+ * of its map (server/mods.go: mod.can).
+ */
+export const modsOf = (mods: Mod[], of: string, versus: string): Mod[] =>
+  mods.filter((m) => m.titles.includes(of) && !(m.not || []).includes(versus));
+
 /** What a room has a mod at: whether it is on, or the value of a mod with options. on is the room's mods. */
 export function modValue(on: string[], mod: Mod): boolean | number {
   if (!mod.options) return on.includes(mod.id);
