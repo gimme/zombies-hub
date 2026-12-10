@@ -205,8 +205,7 @@ func (l *lobby) loadPlayers(st *store) error {
 			discord++
 		}
 	}
-	log.Printf("server: the database has %d players (%d signed in with Discord), with %d sessions", len(l.players),
-		discord, len(l.sessions))
+	log.Printf("server: database: %d players (%d with Discord), %d sessions", len(l.players), discord, len(l.sessions))
 	return nil
 }
 

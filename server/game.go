@@ -391,7 +391,7 @@ func (g *game) logged() func(line string) {
 			fmt.Fprintf(g.serverLog, "%s\n", line)
 		}
 		if last {
-			g.logf("the log takes no more lines like that one: the game's log file has them")
+			g.logf("further lines like the last one are omitted (see the game's log file)")
 		}
 	}
 }

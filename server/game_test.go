@@ -221,12 +221,12 @@ func TestGameOutputThatTheLogTakes(t *testing.T) {
 			} else if text, _ := os.ReadFile(logs[0]); strings.Count(string(text), "\n") != all {
 				t.Errorf("the game's log file lacks lines of the game's %d:\n%s", all, text)
 			}
-			const note = "game TEST: the log takes no more lines like that one: the game's log file has them\n"
+			const note = "game TEST: further lines like the last one are omitted (see the game's log file)\n"
 			if logAll {
 				if got := serverLog.String(); got != console.String() {
 					t.Errorf("the log took other lines than the game's:\n%s", got)
 				}
-				if strings.Contains(logged.String(), "takes no more") {
+				if strings.Contains(logged.String(), "are omitted") {
 					t.Errorf("the log, which takes all lines, says that it takes no more of some:\n%s", logged.String())
 				}
 				return

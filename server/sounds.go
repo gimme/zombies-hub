@@ -297,12 +297,12 @@ func (h *web) sounds() mapPicture {
 	} else {
 		groups := zoneGroups(zone)
 		if len(groups) == 0 {
-			log.Printf("server: %s has no sound groups: the menu's sounds play at their aliases' volumes", e.rel)
+			log.Printf("server: %s: no sound groups; menu sounds use their alias volumes", e.rel)
 		}
 		for _, alias := range menuSounds {
 			s, file, ok := zoneSound(zone, alias)
 			if !ok {
-				log.Printf("server: the menu's sound %s is not in %s", alias, e.rel)
+				log.Printf("server: menu sound %s not found in %s", alias, e.rel)
 				continue
 			}
 			s.Group = groupVolumes(groups, s.group)
@@ -313,7 +313,7 @@ func (h *web) sounds() mapPicture {
 					s.Wav, ferr = boaToWAV(data)
 				}
 				if ferr != nil {
-					log.Printf("server: the menu's sound %s: %v", alias, ferr)
+					log.Printf("server: menu sound %s: %v", alias, ferr)
 					continue
 				}
 			}
@@ -321,7 +321,7 @@ func (h *web) sounds() mapPicture {
 		}
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Printf("server: the menu's sounds: %v", err)
+		log.Printf("server: menu sounds: %v", err)
 	}
 	data, _ := json.Marshal(out)
 	pic := mapPicture{data, "application/json"}

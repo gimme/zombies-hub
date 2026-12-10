@@ -1584,6 +1584,22 @@ func TestEndedIsOneLineOfTheLog(t *testing.T) {
 	}
 }
 
+// The line that ends startup lists the hosted games with their map counts.
+func TestStartedLine(t *testing.T) {
+	l := testLobby(t)
+	want := "server: started in 3s: Black Ops (2 maps)"
+	if got := startedLine(2600*time.Millisecond, l.hosted(), l.maps()); got != want {
+		t.Errorf("startedLine = %q, want %q", got, want)
+	}
+	l.maps = func() []string {
+		return []string{"zombie_theater", "zm_classic_transit", "zm_classic_prison", "zm_zod"}
+	}
+	want = "server: started in 1m0s: Black Ops (1 map), Black Ops II (2 maps), Black Ops III (1 map)"
+	if got := startedLine(time.Minute, l.hosted(), l.maps()); got != want {
+		t.Errorf("startedLine = %q, want %q", got, want)
+	}
+}
+
 // The log has what a network error says, without the addresses it names: one of them is a player's.
 func TestNoAddr(t *testing.T) {
 	broken := &net.OpError{Op: "write", Net: "tcp", Source: &net.TCPAddr{IP: net.IPv4(172, 17, 0, 2), Port: 3075},

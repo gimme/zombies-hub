@@ -31,12 +31,12 @@ func (s *store) importPlayers(file string) error {
 		return err
 	}
 	if have > 0 {
-		log.Printf("server: %s is not imported, because the database already has players", file)
+		log.Printf("server: %s not imported: the database already has players", file)
 		return nil
 	}
 	var k keptPlayers
 	if err := json.Unmarshal(data, &k); err != nil {
-		log.Printf("server: can't read %s (%v): it is not imported, and is now %s.bad", file, err, file)
+		log.Printf("server: cannot read %s (%v): not imported, renamed to %s.bad", file, err, file)
 		os.Rename(file, file+".bad")
 		return nil
 	}
@@ -100,10 +100,10 @@ func (s *store) importPlayers(file string) error {
 	if err := s.save(in); err != nil {
 		return fmt.Errorf("can't import %s: %v", file, err)
 	}
-	log.Printf("server: imported %d players, %d sessions and %d games from %s, which is now %s.imported",
+	log.Printf("server: imported %d players, %d sessions, %d games from %s (renamed to %s.imported)",
 		len(in.Players), len(in.Sessions), len(in.Games), file, file)
 	if lost > 0 {
-		log.Printf("server: %d records of %s named a game that it has no report of, and are not imported", lost, file)
+		log.Printf("server: %d records in %s refer to a game with no report: not imported", lost, file)
 	}
 	if err := os.Rename(file, file+".imported"); err != nil {
 		log.Printf("server: %v", err)

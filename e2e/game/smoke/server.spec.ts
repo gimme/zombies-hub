@@ -8,10 +8,12 @@ import { expect, map, test } from '../fixtures';
 
 test('the server keeps its games to themselves, and stops them as it stops', async ({ server, api }) => {
   expect(await server.console('rooms')).toMatch(/^server: no rooms$/m);
-  expect(server.find(new RegExp(`^server: rooms of up to 4 players, 4 games at once; maps: (.*, )?${map}(,|$)`)),
+  expect(server.find(new RegExp(`^server: max 4 players per room, max 4 games at once; maps: (.*, )?${map}(,|$)`)),
     'the lobby offers the map').toBeTruthy();
-  expect(server.find(/^server: the games run as user 3075, the server as 99$/),
+  expect(server.find(/^server: games run as user 3075, server as user 99$/),
     "the games run as a user of their own (entrypoint.sh)").toBeTruthy();
+  // the line that ends startup lists the hosted games
+  await server.waitFor(/^server: started in [0-9ms]+: Black Ops \([0-9]+ maps?\)(, |$)/, 120_000);
 
   // entrypoint.sh's firewall: the games' user sends to its players' seats (127.1.x.y:28960) and the lobby's watch of
   // the games (127.2.x.y:28960), and nowhere else, not to the internet nor the lobby, which the lobby's user reaches.

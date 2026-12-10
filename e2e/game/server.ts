@@ -219,8 +219,7 @@ export class Server {
     running.add(server);
     await server.poll('Docker found the server healthy', 180_000, async () =>
       (await docker(['container', 'inspect', '-f', '{{.State.Health.Status}}', name])).out.trim() === 'healthy');
-    await server.waitFor(new RegExp(`^files: ${map} reads [0-9]+ MB of the install: [0-9]+ files, 0 of its names ` +
-      'not in the install'), 120_000);
+    await server.waitFor(new RegExp(`^files: ${map} uses [0-9]+ MB of the install \\([0-9]+ files, 0 missing\\)$`), 120_000);
     return server;
   }
 

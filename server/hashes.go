@@ -115,8 +115,7 @@ func (h *fileHashes) hash(todo []*manifestEntry, bytes int64, done chan struct{}
 	}
 	began := time.Now()
 	if bytes > 100<<20 {
-		log.Printf("files: hashing %d game files (%.1f GB); this happens once", len(todo),
-			float64(bytes)/1e9)
+		log.Printf("files: hashing %d game files (%.1f GB), one time", len(todo), float64(bytes)/1e9)
 	}
 	jobs := make(chan *manifestEntry)
 	var wg sync.WaitGroup
@@ -201,7 +200,7 @@ func (h *fileHashes) save() {
 		if err == nil {
 			return
 		}
-		log.Printf("files: the game files' hashes could not be kept: %v", err)
+		log.Printf("files: could not save the game file hashes: %v", err)
 	}
 }
 
@@ -301,8 +300,8 @@ func (s *pieceSums) fill(l *fileList) {
 		}
 	}
 	if bytes > 100<<20 {
-		log.Printf("files: hashed the pieces of %s's list (%.1f GB) in %s, which a browser importing them from an "+
-			"install of its own checks them by: once", l.Map, float64(bytes)/1e9, time.Since(began).Round(time.Second))
+		log.Printf("files: %s: hashed file pieces (%.1f GB) in %s, one time (they verify browser imports)", l.Map,
+			float64(bytes)/1e9, time.Since(began).Round(time.Second))
 	}
 	s.save(lines.String())
 }
@@ -354,6 +353,6 @@ func (s *pieceSums) save(lines string) {
 		}
 	}
 	if err != nil {
-		log.Printf("files: the pieces' hashes could not be kept: %v", err)
+		log.Printf("files: could not save the piece hashes: %v", err)
 	}
 }

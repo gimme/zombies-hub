@@ -151,8 +151,8 @@ func (f *fileLists) lookup(mapName string) *fileList {
 	l.body, _ = json.Marshal(l)
 	sum := sha256.Sum256(l.body)
 	l.etag = `"` + contentHash(sum[:]) + `"`
-	log.Printf("files: %s reads %d MB of the install: %d files, %d of its names not in the install",
-		mapName, l.Bytes/1e6, len(l.Files), len(l.Missing))
+	log.Printf("files: %s uses %d MB of the install (%d files, %d missing)", mapName, l.Bytes/1e6, len(l.Files),
+		len(l.Missing))
 	f.mu.Lock()
 	f.lists[mapName] = l
 	f.mu.Unlock()

@@ -1174,7 +1174,7 @@ func (t *t7Game) keep(home string) error {
 		if err := os.Rename(to+".part", to); err != nil {
 			return err
 		}
-		log.Printf("t7: Steam's server fetched %s, which the server keeps for its games (%s)", filepath.Base(file), dir)
+		log.Printf("t7: fetched %s (kept in %s)", filepath.Base(file), dir)
 	}
 	others, _ := os.ReadDir(filepath.Dir(dir))
 	for _, e := range others {

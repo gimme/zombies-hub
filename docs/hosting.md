@@ -105,6 +105,8 @@ Settings are environment variables. `docker run --rm zombies-hub -h` lists all o
 
 The container's log has the server's messages, each with the time before it. Of a game's output it has the lines that the server reads and the lines that name a problem, the first three of each kind. All of a game's output is in its log file in `/config/logs`, where the newest 20 are kept, and on the console while the game runs. `ZOMBIES_LOG_GAMES=1` puts all of it in the container's log too.
 
+Startup ends with a line such as `server: started in 3s: Black Ops (10 maps), Black Ops II (16 maps)`. It lists the hosted games. If a game is missing from it, an earlier line says why.
+
 The log names players by their names. It has no player's address and no Discord account ID.
 
 Docker keeps all of a container's log unless it is told not to. `compose.yaml` and the Unraid template keep it to 3 files of 10 MB (`--log-driver=json-file --log-opt max-size=10m --log-opt max-file=3` with `docker run`).

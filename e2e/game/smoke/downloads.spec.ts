@@ -8,7 +8,7 @@ test.use({ serverOptions: { env: { ZOMBIES_DOWNLOAD_RATE: '160M' } } });
 
 test('downloads at once share the server\'s rate, and a map downloads only what the store lacks', async ({ server,
   players }) => {
-  expect(server.find(/^server: browsers download the game files of the maps they play, at up to 160M a second in all/),
+  expect(server.find(/^server: game file downloads: on, max 160M per second in total$/),
     'the server says its rate').toBeTruthy();
   const [hal, ida] = await Promise.all([players.open('Hal'), players.open('Ida')]);
   await Promise.all([hal.getTheMap('#playalone'), ida.getTheMap('#playalone')]);
@@ -26,8 +26,7 @@ test('downloads at once share the server\'s rate, and a map downloads only what 
   const next = 'zombie_pentagon';
   await hal.page.click(`#solomaps button:has(img[src="/maps/${next}/preview"])`);
   const { counted, offered } = await hal.getTheMap('#playalone');
-  const reads = +/reads ([0-9]+) MB/.exec(await server.waitFor(new RegExp(`^files: ${next} reads [0-9]+ ` +
-    `MB`), 1000))![1];
+  const reads = +/ uses ([0-9]+) MB /.exec(await server.waitFor(new RegExp(`^files: ${next} uses [0-9]+ MB `), 1000))![1];
   hal.note(`after ${map}, ${next} needed ${offered} MB more of its ${reads}, its button counting ${counted}`);
   expect(offered, `MB ${next}'s button offered`).toBeGreaterThan(0);
   expect(counted, `MB ${next}'s button counted to`).toBe(offered);

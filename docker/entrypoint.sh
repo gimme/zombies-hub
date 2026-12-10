@@ -34,12 +34,12 @@ if [ "$(id -u)" != 0 ]; then
 fi
 uid=${PUID:-1000} gid=${PGID:-1000}
 if [ "$uid" = "$(id -u game)" ]; then
-    echo "entrypoint: PUID can't be $uid, the games' user" >&2
+    echo "entrypoint: PUID cannot be $uid: that user is reserved for the games" >&2
     exit 1
 fi
 mkdir -p /config
 find /config \( ! -user "$uid" -o ! -group "$gid" \) ! -path '/config/game/*' -exec chown -h "$uid:$gid" {} + ||
-    echo "entrypoint: can't give all of /config to $uid:$gid" >&2
+    echo "entrypoint: could not change the owner of everything in /config to $uid:$gid" >&2
 export HOME=/home/game USER=game LOGNAME=game
 # the server's user, with the three capabilities
 as_server="setpriv --reuid $uid --regid $gid --clear-groups --inh-caps=-all,+setuid,+setgid,+kill"
@@ -50,7 +50,7 @@ case ${1:-} in
     -h | -help | --help | probe | list-files | console | game-files) ;;
     *)
         $as_server zombies-server -t7-fetch "$@" ||
-            echo "entrypoint: the server plays no Black Ops III until its dedicated server has fetched its files" >&2
+            echo "entrypoint: Black Ops III is unavailable until the publisher files (LPC) are fetched" >&2
         ;;
 esac
 if ! err=$(nft -f - 2>&1 <<EOF
@@ -69,7 +69,7 @@ table inet zombies_games {
 }
 EOF
 ); then
-    echo "entrypoint: the games can reach the network, as only NET_ADMIN lets a firewall stop them" \
+    echo "entrypoint: warning: no firewall, so games can reach the network. It needs NET_ADMIN" \
         "(docker run --cap-add NET_ADMIN): $(echo "$err" | head -n 1)" >&2
 fi
 exec $as_server zombies-server "$@"

@@ -11,9 +11,9 @@ import { loadingMovie } from '../play';
 test.use({ serverOptions: { env: { ZOMBIES_DOWNLOAD_RATE: '' }, noFirewall: true } });
 
 test("a player imports a map from their own install, and plays it", async ({ server, players }) => {
-  expect(server.find(/^entrypoint: the games can reach the network, as only NET_ADMIN lets a firewall stop them/),
+  expect(server.find(/^entrypoint: warning: no firewall, so games can reach the network/),
     'the server says its games reach the network').toBeTruthy();
-  expect(server.find(/^server: the server sends no game files/), 'the server says it sends no game files').toBeTruthy();
+  expect(server.find(/^server: game file downloads: off /), 'the server says it sends no game files').toBeTruthy();
   const install = process.env.ZOMBIES_TEST_INSTALL;
   if (!install) throw new Error('no ZOMBIES_TEST_INSTALL: run the game tests with docker/test-games.sh');
   // the movie starts as the game loads the map, for Kit to click over it and skip it

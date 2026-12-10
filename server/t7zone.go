@@ -643,7 +643,7 @@ func findT7Previews(dir string) map[string]mapPicture {
 		}
 	}
 	if len(lack) > 0 {
-		log.Printf("server: the zones of Black Ops III's menus in %s lack the pictures of %d of its %d maps: %s",
+		log.Printf("server: Black Ops III menu zones in %s: pictures missing for %d of %d maps: %s",
 			filepath.Join(dir, "zone"), len(lack), len(t7MapList), strings.Join(lack, ", "))
 	}
 	return previews

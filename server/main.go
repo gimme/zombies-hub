@@ -48,6 +48,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // the time zones, so the log files' times follow TZ even without the image's zoneinfo
@@ -110,6 +111,24 @@ func (s stamped) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// startedLine is the log's line that ends startup. It lists the hosted games with their map counts, so a game that
+// failed to set up is visibly missing from it.
+//
+//	server: started in 3s: Black Ops (10 maps), Black Ops II (16 maps), Black Ops III (14 maps)
+func startedLine(took time.Duration, hosted []title, maps []string) string {
+	var games []string
+	for _, t := range hosted {
+		n := 0
+		for _, m := range maps {
+			if titleOf(m) == t.id() {
+				n++
+			}
+		}
+		games = append(games, fmt.Sprintf("%s (%d %s)", t.label(), n, map[bool]string{true: "map", false: "maps"}[n == 1]))
+	}
+	return fmt.Sprintf("server: started in %s: %s", took.Round(time.Second), strings.Join(games, ", "))
+}
+
 func env(name, def string) string {
 	if v, ok := os.LookupEnv(name); ok {
 		return v
@@ -158,6 +177,7 @@ func gamePorts(first, games, port int) []int {
 }
 
 func run() int {
+	began := time.Now()
 	stdout := stamped{os.Stdout}
 	log.SetOutput(stdout)
 	port := flag.Int("port", envInt("ZOMBIES_PORT", 3075), "the port players reach: UDP for the games (WebTransport, and Windows players), TCP for the web client and game files (ZOMBIES_PORT)")
@@ -246,12 +266,12 @@ func run() int {
 		return 0 // no Black Ops III, so nothing to fetch for it
 	}
 	if !haveT5 && len(t6Maps) == 0 && len(t7Maps) == 0 {
-		log.Printf("server: no game files in %s: copy a Black Ops install to %s, a Black Ops II install to %s, or a Black Ops III install to %s and Steam's dedicated server of it to %s",
+		log.Printf("server: no game files in %s. Expected a Black Ops install in %s, a Black Ops II install in %s, or a Black Ops III install in %s with its Unranked Dedicated Server in %s",
 			*gameDir, t5Files, t6Files, t7Files, t7ServerFiles)
 		return 1
 	}
 	if st, err := os.Stat(filepath.Join(t7Files, "zone")); len(t7Maps) == 0 && err == nil && st.IsDir() {
-		log.Printf("server: no Black Ops III: %s has the game, and %s is to have Steam's dedicated server of it, its folder UnrankedServer (the tool Call of Duty: Black Ops III - Unranked Dedicated Server)",
+		log.Printf("server: Black Ops III disabled: %s has the game, but %s has no UnrankedServer folder (Steam tool: Call of Duty: Black Ops III - Unranked Dedicated Server)",
 			t7Files, t7ServerFiles)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -304,15 +324,13 @@ func run() int {
 	// the copy is, which on Windows is a volume when the homes are not (docker/server.sh).
 	fetchT7Files := func() error {
 		if own := t7Boiii.own(); len(own) > 0 {
-			log.Printf("server: Black Ops III's server has its files from the game's publisher with the game files (%s)",
-				filepath.Dir(own[0]))
+			log.Printf("server: Black Ops III: publisher files (LPC) found with the game files (%s)", filepath.Dir(own[0]))
 			return nil
 		}
 		if len(t7Boiii.fetched()) > 0 {
 			return nil
 		}
-		log.Printf("server: Black Ops III's server fetches its files from the game's publisher, once (into %s)",
-			t7Boiii.lpc())
+		log.Printf("server: Black Ops III: fetching publisher files (LPC) into %s, one time", t7Boiii.lpc())
 		g := newT7("fetch", "", filepath.Join(*boiiiDir, "fetch"), ports[len(ports)-1], 1, randomHex(8), nil)
 		g.kind = "fetch"
 		return t7Fetch(ctx, g)
@@ -424,7 +442,7 @@ func run() int {
 		// once it has.
 		go func() {
 			if err := fetchT7Files(); err != nil {
-				log.Printf("server: no Black Ops III: %v. It fetches them where the games reach the internet: as the image's container starts, before its firewall is up", err)
+				log.Printf("server: Black Ops III disabled: %v. The fetch needs internet access, which games only have at container start, before the firewall is up", err)
 			}
 			l.mu.Lock()
 			l.change()
@@ -448,7 +466,7 @@ func run() int {
 		if t7Sendable(from) {
 			pages.t7Send = from
 		} else {
-			log.Printf("server: the server sends no game files of Black Ops III: %s has what a server reads of the game, and not what a player's game needs (the whole install; ZOMBIES_SEND_DIR names another folder that has one, as t7)", t7Files)
+			log.Printf("server: Black Ops III files are not sent to players: %s has only the server's part of the game. Set ZOMBIES_SEND_DIR to a folder with the full install as t7", t7Files)
 		}
 	}
 	// The pictures of Black Ops III's maps are in the zones of that game's menus and in its image packs, which its
@@ -493,18 +511,20 @@ func run() int {
 	}()
 	go l.sweep()
 	go l.keepPlayers()
+	// Startup work that runs while players can already join. When all of it is done, the log says so (startedLine).
+	var starting sync.WaitGroup
 	// Make each map's list of what it reads now, not when the first browser asks for it (files.go). This also hashes
 	// the game files, which takes a while the first time (hashes.go).
-	go func() {
+	starting.Go(func() {
 		for _, mapName := range t5Maps() {
 			if l.files.lookup(mapName) == nil {
-				log.Printf("files: no list of what %s reads (server/reads/: docker/list-files.sh makes one): a browser can't play it", mapName)
+				log.Printf("files: %s: no file list in server/reads/ (docker/list-files.sh creates it); not playable in a browser", mapName)
 			}
 		}
-	}()
+	})
 	// List the game files that the server sends to launchers now too (launcher.go). Hashing them takes a while the
 	// first time: a minute for Black Ops II, and several for Black Ops III. The page then has their sizes.
-	go func() {
+	starting.Go(func() {
 		for _, of := range []string{t6, t7} {
 			s := pages.sending(of)
 			if s == nil {
@@ -514,19 +534,19 @@ func run() int {
 			_, packs := pages.sentPacks(of)
 			each := ""
 			if len(packs) > 1 {
-				each = fmt.Sprintf(": %.1f GB that every map needs, and the rest a map at a time", float64(packs[""])/1e9)
+				each = fmt.Sprintf(" (%.1f GB shared by all maps, the rest per map)", float64(packs[""])/1e9)
 			}
-			log.Printf("files: the launcher downloads %s's game files to a PC without them, from %s: %d files, %.1f GB%s",
-				s.label, s.dir, len(list.Files.Files), float64(list.Bytes)/1e9, each)
+			log.Printf("files: %s download for launchers: %d files, %.1f GB%s, from %s",
+				s.label, len(list.Files.Files), float64(list.Bytes)/1e9, each, s.dir)
 			l.mu.Lock()
 			l.change()
 			l.mu.Unlock()
 		}
-	}()
+	})
 	// Make the players' pictures now too (pictures.go), after the relay and the HTTP server have started. The pictures
 	// are read from the archives in the game files, and that waits for the hashes. Until the pictures are made the
 	// server has none. havePictures then gives one to each player who needs one.
-	go func() {
+	starting.Go(func() {
 		have := pages.playerPictures()
 		var lack []string
 		for _, p := range pictureSet {
@@ -535,62 +555,69 @@ func run() int {
 			}
 		}
 		if haveT5 && len(lack) > 0 {
-			log.Printf("server: the game files lack %d of the players' %d pictures: %s", len(lack), len(pictureSet),
+			log.Printf("server: %d of %d player pictures missing from the game files: %s", len(lack), len(pictureSet),
 				strings.Join(lack, ", "))
 		}
 		l.havePictures(have)
-	}()
+	})
 	// The previews of Black Ops III's maps are all read at once from the zones of that game's menus, which takes some
 	// seconds (t7zone.go). The server reads them now, so that the first page to show one does not wait for that.
 	if pages.t7Dir != "" {
-		go pages.t7Preview("")
+		starting.Go(func() { pages.t7Preview("") })
 	}
-	log.Printf("server: players join on port %d (UDP: the games, from browsers over WebTransport and from Windows; TCP: the web client and game files, http://<host>:%d/); certificate sha-256 %s",
+	log.Printf("server: listening on port %d (UDP: games; TCP: web page and game files, http://<host>:%d/); certificate sha-256 %s",
 		*port, *port, hash)
 	if *publicPort != *port {
-		log.Printf("server: web clients join at UDP port %d", *publicPort)
+		log.Printf("server: public UDP port for browsers: %d", *publicPort)
 	}
-	log.Printf("server: rooms of up to %d players, %d games at once; maps: %s", l.roomSize, len(l.gamePorts),
+	log.Printf("server: max %d players per room, max %d games at once; maps: %s", l.roomSize, len(l.gamePorts),
 		strings.Join(l.maps(), ", "))
 	if haveT5 {
-		log.Printf("server: Black Ops runs on engine %s (build %s)", eng.Version, eng.Build)
+		log.Printf("server: Black Ops: engine %s (build %s)", eng.Version, eng.Build)
 	}
 	if len(t6Maps) > 0 {
-		log.Printf("server: rooms play Black Ops II on Plutonium (its copy: %s)", *plutoniumDir)
-		takes := fmt.Sprintf("version %d and later", launcherapi.MinVersion)
+		takes := fmt.Sprintf("version %d or later", launcherapi.MinVersion)
 		if *dev {
-			takes += ", and dev builds"
+			takes += ", or a dev build"
 		}
-		log.Printf("server: its players join from their PCs with the launcher, from %s (%s)", launcherapi.Releases, takes)
+		log.Printf("server: Black Ops II: Plutonium in %s; launcher %s", *plutoniumDir, takes)
 	}
 	if len(t7Maps) > 0 {
-		log.Printf("server: rooms play Black Ops III on BOIII (its copy: %s); their players join from their PCs with the launcher, from version %d",
-			*boiiiDir, launcherapi.MinVersionOf(t7))
+		log.Printf("server: Black Ops III: BOIII in %s; launcher version %d or later", *boiiiDir,
+			launcherapi.MinVersionOf(t7))
+	}
+	if len(t6Maps) > 0 || len(t7Maps) > 0 {
+		log.Printf("server: launcher releases: %s", launcherapi.Releases)
 	}
 	if gameUID != 0 {
-		log.Printf("server: the games run as user %d, the server as %d", gameUID, os.Getuid())
+		log.Printf("server: games run as user %d, server as user %d", gameUID, os.Getuid())
 	} else {
-		log.Printf("server: the games run as the server's user (%d), so a game taken over could read the database: the image's entrypoint, run as root, has them run as a user of their own", os.Getuid())
+		log.Printf("server: warning: games run as the server's user (%d), so a compromised game could read the database. Start the container as root: its entrypoint then gives games a separate user", os.Getuid())
 	}
 	switch {
 	case !downloads:
-		log.Printf("server: the server sends no game files (-download-rate); players import them from their own copy of the game")
+		log.Printf("server: game file downloads: off (ZOMBIES_DOWNLOAD_RATE not set); players use their own copy of the game")
 	case rate == 0:
-		log.Printf("server: browsers download the game files of the maps they play, as fast as they can")
+		log.Printf("server: game file downloads: on, no rate limit")
 	default:
-		log.Printf("server: browsers download the game files of the maps they play, at up to %s a second in all", *downloadRate)
+		log.Printf("server: game file downloads: on, max %s per second in total", *downloadRate)
 	}
 	switch {
 	case discord == nil:
-		log.Printf("server: anyone can play, under a name they choose")
+		log.Printf("server: sign-in: none (players pick a name)")
 	case discord.server == "":
-		log.Printf("server: players sign in with Discord: any account can play")
+		log.Printf("server: sign-in: Discord, any account")
 	case len(discord.roles) == 0:
-		log.Printf("server: players sign in with Discord: members of server %s can play", discord.server)
+		log.Printf("server: sign-in: Discord, members of server %s", discord.server)
 	default:
-		log.Printf("server: players sign in with Discord: members of server %s with role %s can play",
-			discord.server, strings.Join(discord.roles, " or "))
+		log.Printf("server: sign-in: Discord, members of server %s with role %s", discord.server,
+			strings.Join(discord.roles, " or "))
 	}
+	// the last line of startup
+	go func() {
+		starting.Wait()
+		log.Print(startedLine(time.Since(began), l.hosted(), l.maps()))
+	}()
 
 	go func() {
 		// When stdin ends (there is none, it is /dev/null, or its pipe is closed), the server carries on without it.

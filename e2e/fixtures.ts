@@ -84,7 +84,7 @@ async function startServer(dataDir: string, args: string[]):
       createInterface({ input: out }).on('line', (stamped) => {
         const line = stamped.replace(logTime, ''); // the tests read the log's lines without the time before each
         lines.push(line);
-        if (line.startsWith('server: players join on port')) resolve();
+        if (line.startsWith('server: listening on port')) resolve();
         for (const heard of waiting) heard();
       });
     }
