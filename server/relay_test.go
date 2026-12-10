@@ -499,8 +499,11 @@ func TestRelayEndsQuietRoutes(t *testing.T) {
 	player := windowsPlayer(t, ts.target)
 	first, _ := udpExchange(t, player, getchallenge(key))
 	udpExchange(t, player, []byte("connection"))
-	if !strings.Contains(logged.String(), " (W, room "+ts.code+") joined over UDP, as "+first) {
+	if !strings.Contains(logged.String(), "relay: W (room "+ts.code+") joined over UDP, as "+first) {
 		t.Fatalf("the player's joining is not logged:\n%s", logged.String())
+	}
+	if at := player.LocalAddr().String(); strings.Contains(logged.String(), at) {
+		t.Errorf("the log names the player's address, %s:\n%s", at, logged.String())
 	}
 	// in the game, their client asks no more: they play on Windows as long as their route has their seat
 	ts.lobby.mu.Lock()
@@ -535,7 +538,7 @@ func TestRelayEndsQuietRoutes(t *testing.T) {
 	if v := ts.lobby.viewOf(token); v.You.Windows {
 		t.Errorf("the player, whose route ended, is still on Windows: %+v", v.You)
 	}
-	if !strings.Contains(logged.String(), " (W, room "+ts.code+") left (nothing from them for 2s)") || ts.routes() != 0 {
+	if !strings.Contains(logged.String(), "relay: W (room "+ts.code+") left (nothing from them for 2s)") || ts.routes() != 0 {
 		t.Fatalf("the player's leaving is not logged:\n%s", logged.String())
 	}
 	// back, at their seat's address: the game knows them again

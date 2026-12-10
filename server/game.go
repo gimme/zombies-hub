@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,25 +22,29 @@ import (
 	"time"
 )
 
-// game is one run of a title's dedicated server under Wine, for a room (rooms.go). The server starts it, prints its
-// output and writes it to a log file, sends it console commands, and reads its output for what it reports about its
-// players (lines). A game ends at game over, when the server stops it, or when it fails. A game that stops answering
-// is killed (engine.watch). Its engine decides what runs and how the server talks to it: BO1Zombies.exe (t5.go) or
-// Plutonium's server (t6.go).
+// game is one run of a title's dedicated server under Wine, for a room (rooms.go). The server starts it, writes its
+// output to a log file, prints it to the console's clients and the lines of it that matter to its own log (gameLines),
+// sends it console commands, and reads its output for what it reports about its players (lines). A game ends at game
+// over, when the server stops it, or when it fails. A game that stops answering is killed (engine.watch). Its engine
+// decides what runs and how the server talks to it: BO1Zombies.exe (t5.go) or Plutonium's server (t6.go).
 type game struct {
 	name string // the room's code, which is in the game's log lines and in its log file's name
 	// kind is the purpose of the run, and the start of its log file's name: "" for a room's game ("game"), "files" for
 	// a run that lists what a map reads (files.go).
 	kind   string
-	wine   string       // the wine command
-	engine engine       // what it runs
-	dir    string       // the game files
-	home   string       // the folder it writes in, emptied before each run
-	logDir string       // the folder of the log files, one per run
-	ip     string       // the address it listens on, or "" for every interface
-	port   int          // its UDP port
-	output io.Writer    // where its output is printed: the server's stdout and the console's clients
-	lines  func(string) // called with each line of its output, or nil
+	wine   string // the wine command
+	engine engine // what it runs
+	dir    string // the game files
+	home   string // the folder it writes in, emptied before each run
+	logDir string // the folder of the log files, one per run
+	ip     string // the address it listens on, or "" for every interface
+	port   int    // its UDP port
+	// output is where all of its output is printed: the console's clients, or the stdout of a run that lists a map's
+	// files. serverLog is where the lines of it that the server's log takes are printed (gameLines), which is all of
+	// them with logAll (-log-games). serverLog can be nil.
+	output, serverLog io.Writer
+	logAll            bool
+	lines             func(string) // called with each line of its output, or nil
 	// uid is the user the game runs as, with the server's group, or 0 for the server's own user (gamesUser). A game
 	// that is taken over through its network code then can't read the server's files (its database) or environment.
 	uid int
@@ -170,7 +175,7 @@ func (g *game) runOnce(ctx context.Context) (*os.ProcessState, error) {
 	if logFile != nil {
 		g.logf("started (log: %s)", logFile.Name())
 	}
-	said := outputTo(g.output, logFile, g.lines, clean)
+	said := outputTo(g.output, g.logged(), logFile, g.lines, clean)
 	copied := make(chan struct{})
 	go func() {
 		copyOutput(out, said)
@@ -330,11 +335,12 @@ func (g *game) stop(cmd *exec.Cmd, exited <-chan error) error {
 }
 
 // outputTo returns what takes a line of a game's output. It prints the line to w, writes it to the log file with a
-// timestamp, and passes it to lines without its line ending. If clean is set, the line is first replaced by
-// clean(line), and a line that becomes "" is dropped. A T6 game's lines lose their colours this way (t6Line), and a
-// line with only its prompt is dropped. The lines are taken one at a time, also when they come from two places: the
-// game's stdout (copyOutput) and its engine (game.printed).
-func outputTo(w io.Writer, logFile *os.File, lines func(string), clean func(string) string) func(line []byte) {
+// timestamp, and passes it to logged and to lines without its line ending. logged can be nil. If clean is set, the
+// line is first replaced by clean(line), and a line that becomes "" is dropped. A T6 game's lines lose their colours
+// this way (t6Line), and a line with only its prompt is dropped. The lines are taken one at a time, also when they
+// come from two places: the game's stdout (copyOutput) and its engine (game.printed).
+func outputTo(w io.Writer, logged func(string), logFile *os.File, lines func(string),
+	clean func(string) string) func(line []byte) {
 	var mu sync.Mutex
 	return func(line []byte) {
 		mu.Lock()
@@ -349,13 +355,97 @@ func outputTo(w io.Writer, logFile *os.File, lines func(string), clean func(stri
 			line = append(line, '\n')
 		}
 		w.Write(line)
+		text := strings.TrimRight(string(line), "\r\n")
+		if logged != nil {
+			logged(text)
+		}
 		if logFile != nil {
-			logFile.Write(append([]byte(time.Now().Format("2006-01-02 15:04:05.000 ")), line...))
+			logFile.Write(append([]byte(time.Now().Format(logTime)), line...))
 		}
 		if lines != nil {
-			lines(strings.TrimRight(string(line), "\r\n"))
+			lines(text)
 		}
 	}
+}
+
+// show prints a line that the game answered the console with, and that is not in its output: to the console's
+// clients, and to the server's log when it takes all of the game's output.
+func (g *game) show(line string) {
+	fmt.Fprintf(g.output, "%s\n", line)
+	if g.logAll && g.serverLog != nil {
+		fmt.Fprintf(g.serverLog, "%s\n", line)
+	}
+}
+
+// logged returns what takes a line of the game's output for the server's log (outputTo), or nil for a game whose
+// output the log has none of. The log takes the lines that gameLines picks. After the last line of a kind that it
+// takes, it says that it takes no more.
+func (g *game) logged() func(line string) {
+	if g.serverLog == nil {
+		return nil
+	}
+	picks := &gameLines{all: g.logAll}
+	return func(line string) {
+		take, last := picks.take(line)
+		if take {
+			fmt.Fprintf(g.serverLog, "%s\n", line)
+		}
+		if last {
+			g.logf("the log takes no more lines like that one: the game's log file has them")
+		}
+	}
+}
+
+// gameLines picks the lines of a game's output that the server's log takes. A game prints a hundred lines and more
+// as it loads and quits, and some kinds for as long as it runs: the log of a server with a few games would be those.
+// The log takes the lines that the server reads (bo1_lobby, zombies_lobby) and those that name a problem
+// (gameProblem), but for what a game says each time it runs (gameNoise). Of the problem lines that differ only in
+// their numbers and the names they quote it takes the first sameLines, and it takes problem lines of lineShapes
+// kinds: a game repeats some without end, as Black Ops III does the zombie that found no path. With all it takes
+// every line. The game's log file has every line either way (openLog), and so do the console's clients.
+type gameLines struct {
+	all bool
+	// shown is how many lines of each kind the log has taken: the line, with # for each number and "…" for each name
+	// that it quotes
+	shown map[string]int
+}
+
+const (
+	sameLines  = 3
+	lineShapes = 200
+)
+
+var (
+	gameProblem = regexp.MustCompile(`(?i)\b(error|fatal|exception|assert|crash|warning|fail|refus|invalid|illegal|` +
+		`unknown|missing|overflow|unhandled|fault|abort|denied|timed out|not found|could not|couldn't|cannot|can't|` +
+		`unable)`)
+	// gameNoise is what a game says of problems each time it runs, where there are none: Plutonium's server of Black
+	// Ops II names two hundred assets, functions and commands that it has not, as it has the server's part of the game.
+	gameNoise = regexp.MustCompile(`^(Could not load [a-z]+ "|ipak file not found: |Unable to find server function: |` +
+		`Waited [0-9]+ msec for missing asset |Unknown command "(resetCustomGametype|t6zm)"|` +
+		`scr_xpscale cannot be modified)`)
+	lineNumbers = regexp.MustCompile(`-?[0-9]+(\.[0-9]+)?`)
+	lineNames   = regexp.MustCompile(`"[^"]*"`)
+)
+
+// take reports whether the log takes line, and whether line is the last of its kind that the log takes.
+func (l *gameLines) take(line string) (take, last bool) {
+	if l.all || strings.HasPrefix(line, "bo1_lobby: ") || strings.HasPrefix(line, "zombies_lobby: ") {
+		return true, false
+	}
+	if !gameProblem.MatchString(line) || gameNoise.MatchString(line) {
+		return false, false
+	}
+	kind := lineNumbers.ReplaceAllString(lineNames.ReplaceAllString(line, `"…"`), "#")
+	n, known := l.shown[kind]
+	if n >= sameLines || !known && len(l.shown) >= lineShapes {
+		return false, false
+	}
+	if l.shown == nil {
+		l.shown = map[string]int{}
+	}
+	l.shown[kind] = n + 1
+	return true, n+1 == sameLines
 }
 
 // copyOutput reads the game's output line by line, and passes each line to said (outputTo).

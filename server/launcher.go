@@ -679,8 +679,8 @@ func (l *lobby) launcherPlay(p *player) launcherapi.Play {
 		if s.sent.IsZero() {
 			waits, whose := l.pcWaits(p)
 			if waits && !p.launcher.waits {
-				log.Printf("server: %s's launcher waits to join room %s's game until the game of %s has joined theirs: both are at %s",
-					p.name, r.code, whose, p.addr)
+				log.Printf("server: %s's launcher waits to join room %s's game until the game of %s has joined theirs: both are at "+
+					"one address", p.name, r.code, whose)
 			}
 			if p.launcher.waits = waits; waits {
 				return play

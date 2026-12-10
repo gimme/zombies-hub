@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1344,7 +1345,7 @@ func TestRoomsWindowsPlayers(t *testing.T) {
 	// would be
 	startGame(t, l, ann.Token)
 	game, local, name, who, err := l.windowsSeat(win.Key)
-	if err != nil || local.String() != l.seatAddr(win.Token) || name != "Win" || who != "Win, room "+code {
+	if err != nil || local.String() != l.seatAddr(win.Token) || name != "Win" || who != "Win (room "+code+")" {
 		t.Fatalf("Win's seat: %v, %v, %q, %q, %v", game, local, name, who, err)
 	}
 	if sessionGame, sessionAt, _, _, err := l.session(win.Token); err != nil || sessionAt != local || sessionGame.Port != game.Port {
@@ -1547,6 +1548,61 @@ func TestWaited(t *testing.T) {
 	do(l, ann.Token, "waited", "text", " \n ")
 	if !strings.HasSuffix(logged.String(), want) {
 		t.Errorf("the server logged a wait with nothing said:\n%s", logged.String())
+	}
+}
+
+// A page says why its game ended, and the server logs it: one line, whatever the page sent as the reason and its text.
+func TestEndedIsOneLineOfTheLog(t *testing.T) {
+	var logged syncBuffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	l := testLobby(t)
+	ann, bob := l.hello("", "Ann"), l.hello("", "Bob")
+	do(l, ann.Token, "create")
+	code := l.viewOf(ann.Token).Room.Code
+	do(l, bob.Token, "join", "room", code)
+	startGame(t, l, ann.Token, bob.Token)
+	waitRunning(t, l, ann.Token)
+	l.command("print bo1_lobby: in " + l.seatAddr(ann.Token))
+	l.command("print bo1_lobby: in " + l.seatAddr(bob.Token))
+	l.command("print bo1_lobby: start")
+	waitView(t, l, ann.Token, "round 1", func(v view) bool { return v.Room.State == "playing" })
+	do(l, bob.Token, "ended", "why", "dropped\nserver: a line",
+		"text", " Server connection timed out.\nserver: Ann signed in with Discord\x00"+strings.Repeat("é", 400))
+	want := "server: Bob's game in room " + code + " ended (dropped server: a line): " +
+		"Server connection timed out. server: Ann signed in with Discord " + strings.Repeat("é", 118) + "...\n"
+	if !strings.Contains(logged.String(), want) {
+		t.Errorf("the log lacks Bob's report as one line, cut at 300 bytes (%q):\n%s", want, logged.String())
+	}
+	for _, own := range []string{"\nserver: a line", "\nserver: Ann signed in with Discord"} {
+		if strings.Contains(logged.String(), own) {
+			t.Errorf("the page's text began a line of the log (%q):\n%s", own, logged.String())
+		}
+	}
+	if room := l.viewOf(bob.Token).Room; room.State != "playing" || !room.Seat || room.Join {
+		t.Errorf("Bob's room after he dropped: %+v", room)
+	}
+}
+
+// The log has what a network error says, without the addresses it names: one of them is a player's.
+func TestNoAddr(t *testing.T) {
+	broken := &net.OpError{Op: "write", Net: "tcp", Source: &net.TCPAddr{IP: net.IPv4(172, 17, 0, 2), Port: 3075},
+		Addr: &net.TCPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 51234}, Err: errors.New("write: broken pipe")}
+	if !strings.Contains(broken.Error(), "203.0.113.7:51234") {
+		t.Fatalf("the error names no address to leave out: %v", broken)
+	}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{broken, "write tcp: write: broken pipe"},
+		{fmt.Errorf("zone/common.ff: %w", broken), "zone/common.ff: write tcp: write: broken pipe"},
+		{context.Canceled, "context canceled"},
+		{nil, ""},
+	} {
+		if got := noAddr(tc.err); got != tc.want {
+			t.Errorf("noAddr(%v) = %q, want %q", tc.err, got, tc.want)
+		}
 	}
 }
 

@@ -101,7 +101,7 @@ type seatSession struct {
 // the player leads to another seat or to none.
 type route struct {
 	name   string // the player's name, which the game is to know them by
-	who    string // who the player is, for the log
+	who    string // who the player is, for the log: their name and room, and never their address
 	player *net.UDPAddr
 	local  *net.UDPAddr // the address of the player's seat
 	game   *net.UDPConn // the connection to the game, from local
@@ -232,7 +232,7 @@ func (r *relay) servePlayer(w http.ResponseWriter, req *http.Request, token stri
 	}
 	conn, err := net.DialUDP("udp4", local, game)
 	if err != nil {
-		log.Printf("relay: %s (%s): %v", req.RemoteAddr, who, err)
+		log.Printf("relay: %s: %v", who, err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
@@ -241,7 +241,7 @@ func (r *relay) servePlayer(w http.ResponseWriter, req *http.Request, token stri
 	conn.SetReadBuffer(1 << 20)
 	sess, err := r.server.Upgrade(w, req)
 	if err != nil {
-		log.Printf("relay: %s (%s): %v", req.RemoteAddr, who, err)
+		log.Printf("relay: %s: %v", who, err)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -258,16 +258,16 @@ func (r *relay) servePlayer(w http.ResponseWriter, req *http.Request, token stri
 		close(this.done)
 	}()
 
-	log.Printf("relay: %s (%s) joined, as %s", req.RemoteAddr, who, local)
+	log.Printf("relay: %s joined, as %s", who, local)
 	done := make(chan struct{})
 	go func() {
-		r.toPlayer(sess, conn)
+		r.toPlayer(sess, conn, who)
 		close(done)
 	}()
-	err = r.toGame(sess, conn, name, newPlayerFilter(fmt.Sprintf("%s (%s)", req.RemoteAddr, who)))
+	err = r.toGame(sess, conn, name, newPlayerFilter(who))
 	conn.Close()
 	<-done
-	log.Printf("relay: %s (%s) left (%v)", req.RemoteAddr, who, err)
+	log.Printf("relay: %s left (%s)", who, noAddr(err))
 }
 
 // serveProbe answers the packets of zombies-server probe itself, with an out-of-band "lobbyResponse" and a summary of
@@ -311,14 +311,14 @@ func (r *relay) toGame(sess *webtransport.Session, conn *net.UDPConn, name strin
 			return err
 		}
 		if packet := reasm.receive(datagram); packet != nil && filter.pass(packet, time.Now()) {
-			logSplit(sess, "the player", packet, &split)
+			logSplit(filter.who, "the player", packet, &split)
 			line.put(named(packet, name), r.oneWay())
 		}
 	}
 }
 
 // toPlayer sends the player the game's packets until conn is closed or the session ends.
-func (r *relay) toPlayer(sess *webtransport.Session, conn *net.UDPConn) {
+func (r *relay) toPlayer(sess *webtransport.Session, conn *net.UDPConn, who string) {
 	buf := make([]byte, maxPacket+1)
 	var nextID uint16
 	tooLarge, split := false, false
@@ -326,7 +326,7 @@ func (r *relay) toPlayer(sess *webtransport.Session, conn *net.UDPConn) {
 		err := framePacket(packet, &nextID, sess.SendDatagram)
 		if _, ok := errors.AsType[*quic.DatagramTooLargeError](err); ok && !tooLarge && sess.Context().Err() == nil {
 			// The packet is lost, as on a path that drops such datagrams. The player keeps the session.
-			log.Printf("relay: %s: the path takes smaller datagrams than %d bytes: %v", sess.RemoteAddr(), maxDatagram, err)
+			log.Printf("relay: %s: the path takes smaller datagrams than %d bytes: %v", who, maxDatagram, err)
 			tooLarge = true
 		}
 	}, sess.Context().Done())
@@ -338,7 +338,7 @@ func (r *relay) toPlayer(sess *webtransport.Session, conn *net.UDPConn) {
 		if err != nil {
 			return
 		}
-		logSplit(sess, "the game", buf[:n], &split)
+		logSplit(who, "the game", buf[:n], &split)
 		line.put(buf[:n], r.oneWay())
 		if sess.Context().Err() != nil {
 			return
@@ -350,11 +350,11 @@ func (r *relay) toPlayer(sess *webtransport.Session, conn *net.UDPConn) {
 // in each direction. The game makes netchan packets to fit one datagram (MAX_PACKETLEN in
 // bo1-zombies/src/qcommon/net_chan_mp.h), so that a player loses a packet only when its one datagram is lost.
 // Out-of-band packets may take more.
-func logSplit(sess *webtransport.Session, from string, packet []byte, logged *bool) {
+func logSplit(who, from string, packet []byte, logged *bool) {
 	if *logged || datagrams(len(packet)) == 1 || bytes.HasPrefix(packet, outOfBand) {
 		return
 	}
-	log.Printf("relay: %s: a netchan packet from %s took %d datagrams, not one (%d bytes)", sess.RemoteAddr(), from,
+	log.Printf("relay: %s: a netchan packet from %s took %d datagrams, not one (%d bytes)", who, from,
 		datagrams(len(packet)), len(packet))
 	*logged = true
 }
@@ -432,7 +432,7 @@ func (r *relay) newPCRoute(packet []byte, from *net.UDPAddr) *route {
 	rt := r.open(from, game, local, name, who)
 	if rt != nil {
 		rt.pc, rt.filter.pc = true, true
-		log.Printf("relay: %s (%s) asks to join over UDP, from a PC game", from, who)
+		log.Printf("relay: %s asks to join over UDP, from a PC game", who)
 	}
 	return rt
 }
@@ -459,7 +459,7 @@ func (r *relay) holds(rt *route, packet []byte) bool {
 	defer r.mu.Unlock()
 	if turn {
 		if rt.held != nil {
-			log.Printf("relay: %s (%s) joins, in their turn", rt.player, who)
+			log.Printf("relay: %s joins, in their turn", who)
 		}
 		if rt.held = nil; rt.passed.IsZero() {
 			rt.passed = now
@@ -467,7 +467,7 @@ func (r *relay) holds(rt *route, packet []byte) bool {
 		return false
 	}
 	if rt.held == nil {
-		log.Printf("relay: %s (%s) waits to join until the players before them in their room have", rt.player, who)
+		log.Printf("relay: %s waits to join until the players before them in their room have", who)
 	}
 	rt.held = slices.Clone(packet) // the reader's buffer takes the next packet
 	return true
@@ -497,7 +497,7 @@ func (r *relay) letIn() {
 		}
 		r.mu.Unlock()
 		if gone {
-			log.Printf("relay: %s (%s) asks to join no more: the connect that waited for their turn is dropped", rt.player, rt.who)
+			log.Printf("relay: %s asks to join no more: the connect that waited for their turn is dropped", rt.who)
 			continue
 		}
 		turn, who := r.lobby.pcTurn(rt.local, name)
@@ -514,7 +514,7 @@ func (r *relay) letIn() {
 		}
 		r.mu.Unlock()
 		if packet != nil {
-			log.Printf("relay: %s (%s) joins, in their turn", rt.player, who)
+			log.Printf("relay: %s joins, in their turn", who)
 			rt.sending.Lock()
 			rt.toGame.put(packet, r.oneWay())
 			rt.sending.Unlock()
@@ -604,11 +604,11 @@ func (r *relay) open(from, game, local *net.UDPAddr, name, who string) *route {
 	}
 	conn, err := net.DialUDP("udp4", local, game)
 	if err != nil {
-		log.Printf("relay: %s (%s): %v", from, who, err)
+		log.Printf("relay: %s: %v", who, err)
 		return nil
 	}
 	rt := &route{name: name, who: who, player: from, local: local, game: conn,
-		filter: newPlayerFilter(fmt.Sprintf("%s (%s)", from, who))}
+		filter: newPlayerFilter(who)}
 	var held context.Context
 	held, rt.end = context.WithCancel(context.Background())
 	rt.toGame = newLagLine(func(packet []byte) {
@@ -665,7 +665,7 @@ func (r *relay) quit(local *net.UDPAddr) bool {
 	}
 	r.removeRoute(rt)
 	r.mu.Unlock()
-	log.Printf("relay: %s (%s) left (they quit the game)", rt.player, rt.who)
+	log.Printf("relay: %s left (they quit the game)", rt.who)
 	return true
 }
 
@@ -749,7 +749,7 @@ func (r *relay) toWindowsPlayer(rt *route) {
 		}
 		if !rt.taken.Load() && !bytes.HasPrefix(buf[:n], outOfBand) {
 			rt.taken.Store(true)
-			log.Printf("relay: %s (%s) joined over UDP, as %s", rt.player, rt.who, rt.local)
+			log.Printf("relay: %s joined over UDP, as %s", rt.who, rt.local)
 			if rt.pc {
 				r.wakeUp() // the next player's turn to join may have come (letIn)
 			}
@@ -784,7 +784,7 @@ func (r *relay) sweep() {
 			if time.Since(time.Unix(0, rt.last.Load())) >= limit {
 				r.removeRoute(rt)
 				if rt.taken.Load() {
-					left = append(left, fmt.Sprintf("relay: %s (%s) left (nothing from them for %s)", rt.player, rt.who, limit))
+					left = append(left, fmt.Sprintf("relay: %s left (nothing from them for %s)", rt.who, limit))
 				}
 			}
 		}

@@ -117,7 +117,7 @@ test("a Windows player plays a room's game", async ({ server, api }, testInfo) =
   await server.waitFor(new RegExp(`^\\[${room}\\] bo1_lobby: quit ${seat}:28960$`), 30_000, from);
   // the game keeps Win's character as they quit, and the relay ends their route
   await server.waitFor(new RegExp(`^\\[${room}\\] Win quit the game: their character waits for them$`), 5000, from);
-  await server.waitFor(new RegExp(`^relay: .* \\(Win, room ${room}\\) left \\(they quit the game\\)$`), 5000, from);
+  await server.waitFor(new RegExp(`^relay: Win \\(room ${room}\\) left \\(they quit the game\\)$`), 5000, from);
   await sleep(3000);
   expect(server.find(new RegExp(`^server: room ${room}'s game ends: `), from), 'the game, which Win quit, ran on')
     .toBeUndefined();

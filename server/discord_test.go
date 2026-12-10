@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -192,6 +194,9 @@ func helloWith(l *lobby, cookie *http.Cookie) hello {
 // Players sign in with Discord, members of its server alone, under their name there: their nickname in the server,
 // which the server looks up again as they come back. What the server serves of the game files is theirs alone.
 func TestDiscordSignIn(t *testing.T) {
+	var logged syncBuffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	d := newFakeDiscord(t)
 	d.accounts["100"] = &fakeAccount{username: "emile_99", global: "Émile", nick: "Milo [ZM]", member: true,
 		avatar: "a1b2", guildAvatar: "c3d4"}
@@ -255,6 +260,25 @@ func TestDiscordSignIn(t *testing.T) {
 	if rsp := getAt(h, "/auth/discord/callback?"+q.Encode(), cookieOf(start, signInCookie)); rsp.Header.Get("Location") != "/?signin=failed" ||
 		cookieOf(rsp, sessionCookie) != nil {
 		t.Errorf("a callback with another state: back to %q", rsp.Header.Get("Location"))
+	}
+	// a sign-in that failed at Discord, with what the browser's address says of it: one line of the log, whatever
+	// that is
+	start = getAt(h, "/auth/discord")
+	q = url.Values{"error": {"server_error"}, "error_description": {"it broke\nserver: Mallory signed in with Discord"},
+		"state": {strings.Split(cookieOf(start, signInCookie).Value, ".")[0]}}
+	if rsp := getAt(h, "/auth/discord/callback?"+q.Encode(), cookieOf(start, signInCookie)); rsp.Header.Get("Location") != "/?signin=failed" {
+		t.Errorf("a sign-in that failed at Discord: back to %q", rsp.Header.Get("Location"))
+	}
+	if got := logged.String(); !strings.Contains(got,
+		"server: Discord sign-in failed: server_error (it broke server: Mallory signed in with Discord)\n") ||
+		strings.Contains(got, "\nserver: Mallory") {
+		t.Errorf("the log of a sign-in that failed at Discord, which is to be one line:\n%s", got)
+	}
+	// the log names the players, and no Discord account's ID
+	if got := logged.String(); !strings.Contains(got, "server: Milo [ZM] signed in with Discord\n") ||
+		!strings.Contains(got, "server: Discord account stranger may not play: ") || strings.Contains(got, "(100)") ||
+		strings.Contains(got, "(200)") {
+		t.Errorf("the log of the sign-ins:\n%s", got)
 	}
 	if rsp := getAt(h, "/auth/discord?then="+url.QueryEscape("//evil.example/")); rsp.StatusCode != http.StatusFound ||
 		!strings.HasSuffix(cookieOf(rsp, signInCookie).Value, ".Lw") { // "/"

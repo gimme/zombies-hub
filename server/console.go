@@ -13,9 +13,10 @@ import (
 )
 
 // The server's console, for a shell in the container (Unraid's Console button, docker exec). It is the same console as
-// the server's stdin, on a Unix socket. zombies-server console connects to the socket. It prints what the server
-// prints (the server's log and the games' output) and sends each line that it reads to the server. The server treats
-// the line like a line on its stdin, which goes to the games' consoles.
+// the server's stdin, on a Unix socket. zombies-server console connects to the socket. It prints the server's log as
+// it comes, without the time before each line, and all of the games' output, of which the log takes only some lines
+// (game.go: gameLines). It sends each line that it reads to the server. The server treats the line like a line on its
+// stdin, which goes to the games' consoles.
 //
 //	zombies-server console               sends the lines typed or piped in, until Ctrl+C or the end of input
 //	zombies-server console <command>     sends one command, and prints what the server prints after it

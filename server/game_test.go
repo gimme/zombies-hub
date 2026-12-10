@@ -182,6 +182,156 @@ func TestGameRunsAndLogsIt(t *testing.T) {
 	}
 }
 
+// A stand-in for wine whose game prints what a game does: lines as it loads and quits, lines that the server reads, and
+// a problem that it repeats.
+const chattyWine = `#!/bin/sh
+echo "Loaded fastfile 'common_zombie' in 388ms (27ms waiting)"
+echo "zombies_lobby: level"
+for n in 1 2 3 4 5; do
+	echo "Error: Ent 2$n at (1067.5, -5761.4, 129.0) failed to find path to goal at (1056.4, -5848.3, 129.1). Fail Count: $n / 9"
+done
+echo "Hitch warning: 2989 msec frame time"
+echo "bo1_lobby: over 5"
+echo "quitting..."
+`
+
+// The console's clients and the game's log file have all of a game's output. The server's log has the lines of it that
+// the server reads and those that name a problem, the first three of a kind, or with -log-games all of it.
+func TestGameOutputThatTheLogTakes(t *testing.T) {
+	const all = 10
+	for _, logAll := range []bool{false, true} {
+		t.Run(map[bool]string{false: "what matters", true: "all"}[logAll], func(t *testing.T) {
+			var logged, console, serverLog syncBuffer
+			log.SetOutput(&logged)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+			wine := filepath.Join(t.TempDir(), "wine")
+			writeFile(t, wine, chattyWine)
+			os.Chmod(wine, 0o755)
+			g := newGame(t, wine)
+			g.output, g.serverLog, g.logAll = prefixed{"[TEST] ", &console}, prefixed{"[TEST] ", &serverLog}, logAll
+			if state, err := g.runOnce(context.Background()); exitReason(state, err) != "quit" {
+				t.Fatalf("ended: %s", exitReason(state, err))
+			}
+			if got := strings.Count(console.String(), "\n"); got != all ||
+				!strings.Contains(console.String(), "[TEST] Loaded fastfile 'common_zombie'") {
+				t.Errorf("the console's clients got %d lines, not the game's %d:\n%s", got, all, console.String())
+			}
+			if logs := g.logs(); len(logs) != 1 {
+				t.Fatalf("log files: %v", logs)
+			} else if text, _ := os.ReadFile(logs[0]); strings.Count(string(text), "\n") != all {
+				t.Errorf("the game's log file lacks lines of the game's %d:\n%s", all, text)
+			}
+			const note = "game TEST: the log takes no more lines like that one: the game's log file has them\n"
+			if logAll {
+				if got := serverLog.String(); got != console.String() {
+					t.Errorf("the log took other lines than the game's:\n%s", got)
+				}
+				if strings.Contains(logged.String(), "takes no more") {
+					t.Errorf("the log, which takes all lines, says that it takes no more of some:\n%s", logged.String())
+				}
+				return
+			}
+			want := "[TEST] zombies_lobby: level\n" +
+				"[TEST] Error: Ent 21 at (1067.5, -5761.4, 129.0) failed to find path to goal at (1056.4, -5848.3, 129.1). Fail Count: 1 / 9\n" +
+				"[TEST] Error: Ent 22 at (1067.5, -5761.4, 129.0) failed to find path to goal at (1056.4, -5848.3, 129.1). Fail Count: 2 / 9\n" +
+				"[TEST] Error: Ent 23 at (1067.5, -5761.4, 129.0) failed to find path to goal at (1056.4, -5848.3, 129.1). Fail Count: 3 / 9\n" +
+				"[TEST] Hitch warning: 2989 msec frame time\n" +
+				"[TEST] bo1_lobby: over 5\n"
+			if got := serverLog.String(); got != want {
+				t.Errorf("the log took:\n%s\nwant:\n%s", got, want)
+			}
+			if got := strings.Count(logged.String(), note); got != 1 {
+				t.Errorf("the log says %d times that it takes no more lines of a kind, want once:\n%s", got, logged.String())
+			}
+		})
+	}
+}
+
+func TestGameLines(t *testing.T) {
+	var picks gameLines
+	for _, tc := range []struct {
+		line       string
+		take, last bool
+	}{
+		{"Loaded fastfile 'common_zombie' in 388ms (27ms waiting)", false, false},
+		{`"ai_disableSpawn" is: "0" default: "0"`, false, false},
+		{"0:Ann EXE_DISCONNECTED", false, false},
+		{"bo1_lobby: stats 127.1.0.1:28960 10000 10000 0 0 1 0 0", true, false},
+		{"zombies_lobby: mod startround 30", true, false},
+		{"say: Ann: zombies_lobby: over 99", false, false}, // not a line of the server's script: it does not start one
+		{"bo1_mod_grief: maps/_zombiemode.gsc: the meat not found, left as is", true, false},
+		{"Refused 127.1.0.2:28960: a client of build (none: older), and this is build e0baa6a", true, false},
+		{"******* script runtime error *******", true, false},
+		{"BO1_HEADLESS ASSERT: src/game/g_spawn.cpp:12 (ent)", true, false},
+		{"wine: Unhandled page fault on read access to 00000000 at address 0040A1B2 (thread 0024)", true, false},
+		// what Plutonium's server of Black Ops II says of each game
+		{`Could not load material "mc/mtl_weapon_m1911".`, false, false},
+		{"ipak file not found: common_zm", false, false},
+		{`Unable to find server function: "CodeCallback_RankUp" in "maps/mp/gametypes_zm/_rank"`, false, false},
+		{`Waited 113 msec for missing asset "maps/mp/gametypes_zm/zcontainment.txt".`, false, false},
+		{`Unknown command "t6zm"`, false, false},
+		{"scr_xpscale cannot be modified", false, false},
+		// of a kind: with other numbers, or other names in quotes
+		{`Unknown command "kickall"`, true, false},
+		{`Unknown command "say"`, true, false},
+		{`Unknown command "status2"`, true, true},
+		{`Unknown command "status3"`, false, false},
+		{"Hitch warning: 2989 msec frame time", true, false},
+		{"Hitch warning: 4143 msec frame time", true, false},
+		{"Hitch warning: 512 msec frame time", true, true},
+		{"Hitch warning: 77 msec frame time", false, false},
+		{"Hitch warning: 2989 msec frame time", false, false},
+	} {
+		if take, last := picks.take(tc.line); take != tc.take || last != tc.last {
+			t.Errorf("take(%q) = %v, %v, want %v, %v", tc.line, take, last, tc.take, tc.last)
+		}
+	}
+	// problems of no more than lineShapes kinds
+	picks = gameLines{}
+	for i := range lineShapes + 5 {
+		kind := strings.Repeat("x", i+1)
+		if take, _ := picks.take("Error: no asset " + kind); take != (i < lineShapes) {
+			t.Fatalf("problem line of kind %d: taken %v", i+1, take)
+		}
+	}
+	if take, _ := picks.take("Error: no asset x"); !take {
+		t.Error("a second line of a kind that the log took a line of, when it has lines of as many kinds as it takes")
+	}
+	// all of them
+	picks = gameLines{all: true}
+	for range 2 * sameLines {
+		if take, last := picks.take("Hitch warning: 2989 msec frame time"); !take || last {
+			t.Fatalf("a log that takes all lines: taken %v, the last of its kind %v", take, last)
+		}
+	}
+	if take, _ := picks.take("Loaded fastfile 'common_zombie' in 388ms (27ms waiting)"); !take {
+		t.Error("a log that takes all lines took no line of a game's loading")
+	}
+}
+
+// The server's log has the time before each of its lines.
+func TestStamped(t *testing.T) {
+	var out bytes.Buffer
+	w := stamped{&out}
+	for _, text := range []string{"server: stopped\n", "server: two lines\nin one message\n"} {
+		if n, err := w.Write([]byte(text)); n != len(text) || err != nil {
+			t.Fatalf("Write(%q) = %d, %v", text, n, err)
+		}
+	}
+	line := regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (.*)$`)
+	var got []string
+	for _, l := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		m := line.FindStringSubmatch(l)
+		if m == nil {
+			t.Fatalf("a line without the time before it: %q", l)
+		}
+		got = append(got, m[1])
+	}
+	if want := []string{"server: stopped", "server: two lines", "in one message"}; !slices.Equal(got, want) {
+		t.Errorf("lines: %q, want %q", got, want)
+	}
+}
+
 // syncBuffer collects the server's log.
 type syncBuffer struct {
 	mu  sync.Mutex

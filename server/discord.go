@@ -175,7 +175,9 @@ func (l *lobby) discordCallback(w http.ResponseWriter, req *http.Request) {
 		back("cancelled")
 		return
 	case q.Get("error") != "":
-		log.Printf("server: Discord sign-in failed: %s (%s)", q.Get("error"), q.Get("error_description"))
+		// the browser's address has both, so they are whatever its user wrote there: one line each in the log (logLine)
+		log.Printf("server: Discord sign-in failed: %s (%s)", logLine(q.Get("error"), 100),
+			logLine(q.Get("error_description"), 300))
 		back("failed")
 		return
 	}
@@ -185,7 +187,7 @@ func (l *lobby) discordCallback(w http.ResponseWriter, req *http.Request) {
 	var no denied
 	switch {
 	case errors.As(err, &no):
-		log.Printf("server: Discord account %s (%s) may not play: %v", u.Name, u.ID, err)
+		log.Printf("server: Discord account %s may not play: %v", logLine(u.Name, 100), err)
 		back(string(no))
 		return
 	case err != nil:
@@ -194,7 +196,7 @@ func (l *lobby) discordCallback(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	token, name := l.signedIn(u)
-	log.Printf("server: %s signed in with Discord (%s)", name, u.ID)
+	log.Printf("server: %s signed in with Discord", name)
 	setSession(w, req, token)
 	http.Redirect(w, req, then, http.StatusSeeOther)
 }

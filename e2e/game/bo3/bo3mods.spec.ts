@@ -10,9 +10,14 @@
 // The script puts the setting back to 1 once the level has read it, before it says that the level runs: a player's
 // round counter counts from their game's copy of the setting, and showed round 30 as 1. The level is on round 30 all
 // the same, as the script reports after it. What a player's game shows has no test here.
+//
+// The server's log is a host's here, and not the tests' (ZOMBIES_LOG_GAMES): of the game's output it has the lines
+// that the server reads and those that name a problem, and the game's log file has all of it.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '../fixtures';
 
-test.use({ serverOptions: { t7: true } });
+test.use({ serverOptions: { t7: true, env: { ZOMBIES_LOG_GAMES: '0' } } });
 test.skip(!process.env.ZOMBIES_TEST_T7, 'no Black Ops III game files (ZOMBIES_T7 and ZOMBIES_T7_SERVER in .env)');
 
 // Shadows of Evil, the map that every copy of the game has
@@ -36,5 +41,11 @@ test("a room's game of Black Ops III starts its level on the room's Starting Rou
     server.lines.indexOf(level));
   expect(server.find(new RegExp(`^\\[${room}\\] .*(script error|Script error|compile error|Unknown function)`, 'i')),
     "an error of the server's script in the game").toBeUndefined();
+  // none of the game's loading is in the server's log, and the game's log file has it
+  expect(server.find(new RegExp(`^\\[${room}\\] (Loading fastfile|FastFileLoad)`)), "the game's loading, in the server's log")
+    .toBeUndefined();
+  const logs = join(server.dir, 'config', 'logs');
+  const file = readdirSync(logs).find((name) => name.endsWith(`-${room}.log`));
+  expect(file && readFileSync(join(logs, file), 'utf8'), "the game's log file").toContain(` Loading fastfile '${MAP}'`);
   await server.console(`${room} quit`);
 });

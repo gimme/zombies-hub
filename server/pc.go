@@ -123,7 +123,7 @@ func (g *game) rconWatch(c rcon, done <-chan struct{}, silent chan<- time.Durati
 			}
 			mu.Unlock()
 			for _, line := range say {
-				fmt.Fprintf(g.output, "%s\n", line)
+				g.show(line)
 			}
 		}
 	}()
@@ -438,9 +438,9 @@ const pcEndTakes = time.Minute
 // their address who joins in the same moments, their game can get the other's seat, and then neither joins until
 // they try again.
 //
-// ok is false when there is no such seat. While a PC game accepts players, the server then logs the address that
-// asked. This is how a player's game fails to join when it reaches the server from another address than the player's
-// page.
+// ok is false when there is no such seat. While a PC game accepts players, the server then logs that a game asked,
+// without its address: the log names no player's address. This is how a player's game fails to join when it reaches
+// the server from another address than the player's page.
 func (l *lobby) pcSeat(ip netip.Addr, verb string) (game, local *net.UDPAddr, name, who string, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -476,8 +476,8 @@ func (l *lobby) pcSeat(ip netip.Addr, verb string) (game, local *net.UDPAddr, na
 				clear(l.t6().knocked)
 			}
 			l.t6().knocked[ip] = time.Now()
-			log.Printf("server: a game at %s asks to join (%.16q), where no page of room %s's players is, or their games are",
-				ip, verb, running)
+			log.Printf("server: a game asks to join (%.16q) from an address where no page of room %s's players is, or their "+
+				"games are", verb, running)
 		}
 		return nil, nil, "", "", false
 	}
@@ -485,7 +485,7 @@ func (l *lobby) pcSeat(ip netip.Addr, verb string) (game, local *net.UDPAddr, na
 		best.knocked = time.Now()
 	}
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: room.game.port}, best.local, best.player.name,
-		fmt.Sprintf("%s, room %s", best.player.name, room.code), true
+		fmt.Sprintf("%s (room %s)", best.player.name, room.code), true
 }
 
 // pcWaits reports whether p's launcher is to wait before it has p's game join their room's PC game (launcherPlay).
@@ -517,7 +517,7 @@ func (l *lobby) pcWaits(p *player) (waits bool, whose string) {
 				since = rg.up
 			}
 			if rg.up.IsZero() || time.Since(since) < l.pcWay {
-				return true, fmt.Sprintf("%s, room %s", s.player.name, r.code)
+				return true, fmt.Sprintf("%s (room %s)", s.player.name, r.code)
 			}
 		}
 	}
@@ -551,13 +551,13 @@ func (l *lobby) pcTurn(local *net.UDPAddr, name string) (turn bool, who string) 
 			continue
 		}
 		if rg.started || rg.ending != "" {
-			return true, fmt.Sprintf("%s, room %s", rg.seats[i].player.name, r.code)
+			return true, fmt.Sprintf("%s (room %s)", rg.seats[i].player.name, r.code)
 		}
 		whose := rg.pcWhose(r.code, rg.seats[i], name)
 		if whose != rg.seats[i] {
 			l.change() // the two seats' players are in the game or out of it as each other were
 		}
-		who = fmt.Sprintf("%s, room %s", whose.player.name, r.code)
+		who = fmt.Sprintf("%s (room %s)", whose.player.name, r.code)
 		if whose.left || whose.slot >= 0 {
 			return true, who // the relay lets a player who left in no more, and the game has this client already
 		}

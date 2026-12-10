@@ -1744,9 +1744,10 @@ func (l *lobby) endGame(p *player) error {
 
 // ended handles the report of p's page that their game ended in the page. why is the reason: one of the engine's
 // reasons, or "closed" when the tab that played the game closed, which another tab of theirs reports
-// (web/index.html). text is the message that goes with it. A game that is still loading is called off. A game that
-// has begun carries on without the player. Their character waits for them whether they dropped or quit the game
-// ("left": quitGame), unless they were kicked.
+// (web/index.html). text is the message that goes with it. Both are the page's, so the log and the room have them as
+// one line each (logLine). A game that is still loading is called off. A game that has begun carries on without the
+// player. Their character waits for them whether they dropped or quit the game ("left": quitGame), unless they were
+// kicked.
 func (l *lobby) ended(p *player, why, text string) {
 	r := p.room
 	s := r.seatOfOrNil(p)
@@ -1754,12 +1755,9 @@ func (l *lobby) ended(p *player, why, text string) {
 		return
 	}
 	s.join = false
+	why, text = logLine(why, 40), logLine(text, 300)
 	if why == "kicked" {
 		s.left = true
-	}
-	text = strings.TrimSpace(text)
-	if len(text) > 300 {
-		text = text[:300] + "..."
 	}
 	log.Printf("server: %s's game in room %s ended (%s): %s", p.name, r.code, why, text)
 	switch {
@@ -1807,6 +1805,18 @@ func logLine(text string, max int) string {
 		text = text[:cut] + "..."
 	}
 	return text
+}
+
+// noAddr returns what err says without the addresses of a network error, for the log, which names no player's
+// address: "write tcp: write: broken pipe" of "write tcp 172.17.0.2:3075->203.0.113.7:51234: write: broken pipe".
+func noAddr(err error) string {
+	if err == nil {
+		return ""
+	}
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Err != nil {
+		return strings.Replace(err.Error(), op.Error(), op.Op+" "+op.Net+": "+op.Err.Error(), 1)
+	}
+	return err.Error()
 }
 
 // quitGame handles the seat's player quitting the room's game, in their page or on Windows, from the game's menu or
@@ -2317,7 +2327,7 @@ func (l *lobby) session(token string) (game, local *net.UDPAddr, name, who strin
 		return nil, nil, "", "", errors.New("no game of theirs runs") // no game that a page plays
 	}
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: p.room.game.port}, s.local, p.name,
-		fmt.Sprintf("%s, room %s", p.name, p.room.code), nil
+		fmt.Sprintf("%s (room %s)", p.name, p.room.code), nil
 }
 
 // waiting is the error that explains why a Windows player's client has to wait and can't join yet: their room's game
@@ -2365,7 +2375,7 @@ func (l *lobby) windowsSeat(key string) (game, local *net.UDPAddr, name, who str
 		return nil, nil, "", "", fmt.Errorf("Your character in room %s's game is gone. You can join the next one.", r.code)
 	}
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: r.game.port}, s.local, p.name,
-		fmt.Sprintf("%s, room %s", p.name, r.code), nil
+		fmt.Sprintf("%s (room %s)", p.name, r.code), nil
 }
 
 // knowsKey reports whether key is a player's key (windowsSeat). A getchallenge with such a key comes from a T5 client

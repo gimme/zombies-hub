@@ -57,7 +57,7 @@ test('a Windows client waits for its room and its game, then joins it with the k
   // its window closes: the client says disconnect, and the server ends its route, but the game runs on
   client.send('disconnect', false);
   await server.waitFor(new RegExp(`^\\[${code}\\] bo1_lobby: quit 127\\.1\\.`));
-  await server.waitFor(new RegExp(`^relay: .* \\(Win, room ${code}\\) left \\(they quit the game\\)$`));
+  await server.waitFor(new RegExp(`^relay: Win \\(room ${code}\\) left \\(they quit the game\\)$`));
   await new Promise((resolve) => setTimeout(resolve, 3000));
   expect(server.log()).not.toMatch(new RegExp(`^server: room ${code}'s game ends: `, 'm'));
   // its host ends the game that no one plays

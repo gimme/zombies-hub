@@ -33,6 +33,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -85,6 +86,30 @@ func main() {
 	os.Exit(run())
 }
 
+// logTime is how the server's log and a game's log file write the time before each of their lines.
+const logTime = "2006-01-02 15:04:05.000 "
+
+// stamped writes each line with the time before it (logTime), as the server's log has its lines. The console's
+// clients get them without the time (console.go): they read them as they come.
+type stamped struct{ w io.Writer }
+
+func (s stamped) Write(b []byte) (int, error) {
+	now := time.Now().Format(logTime)
+	out := make([]byte, 0, len(now)+len(b))
+	for rest := b; len(rest) > 0; {
+		line := rest
+		if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+			line = rest[:i+1]
+		}
+		rest = rest[len(line):]
+		out = append(append(out, now...), line...)
+	}
+	if _, err := s.w.Write(out); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}
+
 func env(name, def string) string {
 	if v, ok := os.LookupEnv(name); ok {
 		return v
@@ -133,6 +158,8 @@ func gamePorts(first, games, port int) []int {
 }
 
 func run() int {
+	stdout := stamped{os.Stdout}
+	log.SetOutput(stdout)
 	port := flag.Int("port", envInt("ZOMBIES_PORT", 3075), "the port players reach: UDP for the games (WebTransport, and Windows players), TCP for the web client and game files (ZOMBIES_PORT)")
 	publicPort := flag.Int("public-port", envInt("ZOMBIES_PUBLIC_PORT", 0), "the UDP port players reach WebTransport at, when a port forward or mapping makes it other than -port; 0: -port (ZOMBIES_PUBLIC_PORT)")
 	mapName := flag.String("map", env("ZOMBIES_MAP", "zombie_theater"), "the map a new room starts with (ZOMBIES_MAP)")
@@ -156,6 +183,7 @@ func run() int {
 	cheats := flag.Bool("cheats", envInt("ZOMBIES_CHEATS", 0) != 0, "run games with cheats on (devmap), for tests (ZOMBIES_CHEATS=1)")
 	downloadRate := flag.String("download-rate", env("ZOMBIES_DOWNLOAD_RATE", ""), "send browsers and launchers the game files, at most this many bits a second in total (40M, 500k, 1G), or unlimited; empty sends none (ZOMBIES_DOWNLOAD_RATE)")
 	sendDir := flag.String("send-dir", env("ZOMBIES_SEND_DIR", ""), "game files that the server sends to launchers from another folder than its games read: a folder t7 there is a Black Ops III install, for a server whose t7 in -game-dir has only what a server reads of it; empty: it sends from -game-dir (ZOMBIES_SEND_DIR)")
+	logGames := flag.Bool("log-games", envInt("ZOMBIES_LOG_GAMES", 0) != 0, "have the log take all of each game's output, and not only the lines that the server reads or that name a problem; each game's log file has all of it either way (ZOMBIES_LOG_GAMES=1)")
 	hangTimeout := flag.Duration("hang-timeout", envDuration("ZOMBIES_HANG_TIMEOUT", time.Minute), "how long a game may run no frame, or answer no one, before it ends; 0: never (ZOMBIES_HANG_TIMEOUT)")
 	discordID := flag.String("discord-client-id", env("ZOMBIES_DISCORD_CLIENT_ID", ""), "have players sign in with Discord: your Discord application's client ID (needs -discord-client-secret) (ZOMBIES_DISCORD_CLIENT_ID)")
 	// The default is not taken from the environment, because -h prints the defaults and would show the secret.
@@ -197,9 +225,15 @@ func run() int {
 			}
 		}
 	}
+	// The log is the server's stdout, with the time before each line, and the console's clients get what it has as it
+	// comes. Of a game's output the console's clients get every line, and the log the lines it takes (gameOutput).
 	con := &console{}
-	output := io.MultiWriter(os.Stdout, con)
-	log.SetOutput(output)
+	log.SetOutput(io.MultiWriter(stdout, con))
+	gameOutput := func(g *game) *game {
+		prefix := "[" + g.name + "] "
+		g.output, g.serverLog, g.logAll = prefixed{prefix, con}, prefixed{prefix, stdout}, *logGames
+		return g
+	}
 
 	// The server hosts each title that it has game files of. It needs at least one.
 	t5Files, t6Files := titleDir(*gameDir, t5), titleDir(*gameDir, t6)
@@ -254,14 +288,14 @@ func run() int {
 		newT7 = func(code, mapName, home string, port, size int, password string, mods []string) *game {
 			g := &game{
 				name: code, wine: *wine, uid: gameUID, dir: t7Files, logDir: filepath.Join(*dataDir, "logs"),
-				home: home, ip: "127.0.0.1", port: port, output: prefixed{"[" + code + "] ", output},
+				home: home, ip: "127.0.0.1", port: port,
 				engine:       newT7Game(t7Boiii, t7ServerFiles, mapName, size, password, mods),
 				startTimeout: max(5*time.Minute, *hangTimeout),
 			}
 			if *hangTimeout > 0 {
 				g.quietTimeout = *hangTimeout + 10*time.Second
 			}
-			return g
+			return gameOutput(g)
 		}
 	}
 	// fetchT7Files fetches what Steam's server downloads as it starts, unless the server's copy of BOIII has it for
@@ -345,14 +379,14 @@ func run() int {
 			home := filepath.Join(*dataDir, "game", strconv.Itoa(slices.Index(l.gamePorts, port)+1))
 			g := &game{
 				name: code, wine: *wine, uid: gameUID, dir: t5Files, home: home, logDir: filepath.Join(*dataDir, "logs"),
-				ip: "127.0.0.1", port: port, output: prefixed{"[" + code + "] ", output},
+				ip: "127.0.0.1", port: port,
 				engine:       &t5Engine{exe: eng.Exe(), args: args, hangTimeout: *hangTimeout},
 				startTimeout: max(5*time.Minute, *hangTimeout),
 			}
 			if *hangTimeout > 0 {
 				g.quietTimeout = *hangTimeout + 10*time.Second // so the game's own report of a hang comes first
 			}
-			return g
+			return gameOutput(g)
 		}
 	}
 	// T6, when the game files have it. A T6 room's game is Plutonium's server, which the server downloads when the
@@ -369,14 +403,14 @@ func run() int {
 			g := &game{
 				name: code, wine: *wine, uid: gameUID, dir: t6Files, logDir: filepath.Join(*dataDir, "logs"),
 				home: filepath.Join(*dataDir, "game", strconv.Itoa(slices.Index(l.gamePorts, port)+1)),
-				ip:   "127.0.0.1", port: port, output: prefixed{"[" + code + "] ", output},
+				ip:   "127.0.0.1", port: port,
 				engine:       newT6Game(pluto, mapName, players, l.sizeFor(mapName), l.loadTimeout, password, mods),
 				startTimeout: max(5*time.Minute, *hangTimeout),
 			}
 			if *hangTimeout > 0 {
 				g.quietTimeout = *hangTimeout + 10*time.Second
 			}
-			return g
+			return gameOutput(g)
 		}
 	}
 	if len(t7Maps) > 0 {

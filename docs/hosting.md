@@ -92,6 +92,7 @@ Settings are environment variables. `docker run --rm zombies-hub -h` lists all o
 | `ZOMBIES_PUBLIC_PORT` | `3075` | The UDP port players reach from outside. |
 | `ZOMBIES_LOAD_TIMEOUT` | `5m` | How long a game waits for its players to load. |
 | `ZOMBIES_HANG_TIMEOUT` | `1m` | How long a game may stop responding before the server ends it. |
+| `ZOMBIES_LOG_GAMES` | `0` | `1` puts all of each game's output in the container's log. See [Console and logs](#console-and-logs). |
 | `ZOMBIES_GAME_ARGS` | empty | Extra command line for every Black Ops game, such as `+set g_deadChat 0`. |
 | `ZOMBIES_ENGINE_URL` | empty | Another download address for the Black Ops engine. `{version}` is replaced with the release, such as `v1`. |
 | `ZOMBIES_BOIII_DIR` | `/config/boiii` | Where the server keeps its copy of BOIII, for Black Ops III. |
@@ -102,7 +103,9 @@ Settings are environment variables. `docker run --rm zombies-hub -h` lists all o
 
 `docker exec -it <container> console` opens the server's console. A command goes to every running game, or to one room's game when it starts with the room's code (`KXQM status`). `rooms` lists the rooms.
 
-The container's log has the server's messages and every game's output. Each game also has a log file in `/config/logs`.
+The container's log has the server's messages, each with the time before it. Of a game's output it has the lines that the server reads and the lines that name a problem, the first three of each kind. All of a game's output is in its log file in `/config/logs`, where the newest 20 are kept, and on the console while the game runs. `ZOMBIES_LOG_GAMES=1` puts all of it in the container's log too.
+
+The log names players by their names. It has no player's address and no Discord account ID.
 
 ## Launcher updates
 

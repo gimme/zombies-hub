@@ -616,8 +616,8 @@ func (h *web) servePack(w http.ResponseWriter, r *http.Request, mapName string) 
 	if err == nil {
 		log.Printf("files: %s downloaded %s: %d MB in %s (%.0f Mbit/s)", who, mapName, sent/1e6, took.Round(time.Second), rate)
 	} else {
-		log.Printf("files: %s stopped downloading %s at %d of %d MB, after %s (%.0f Mbit/s): %v", who, mapName, sent/1e6,
-			total/1e6, took.Round(time.Second), rate, err)
+		log.Printf("files: %s stopped downloading %s at %d of %d MB, after %s (%.0f Mbit/s): %s", who, mapName, sent/1e6,
+			total/1e6, took.Round(time.Second), rate, noAddr(err))
 	}
 }
 

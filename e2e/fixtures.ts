@@ -20,6 +20,9 @@ import { createInterface } from 'node:readline';
 
 const root = join(import.meta.dirname, '..');
 
+// The time before each line of the server's log.
+const logTime = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} /;
+
 export interface Server {
   /** The page's address. */
   url: string;
@@ -72,13 +75,14 @@ async function startServer(dataDir: string, args: string[]):
   const proc = spawn(join(root, 'build', 'e2e', 'zombies-server'), [
     '-port', String(port), '-game-port', String(port + 1), '-max-games', '4', '-console', '',
     '-game-dir', join(files, 'game'), '-data-dir', dataDir, '-engine-file', join(files, 'engine.tar.gz'),
-    '-web-page', join(root, 'web', 'dist'), '-wine', join(root, 'build', 'e2e', 'standin'), ...args,
+    '-web-page', join(root, 'web', 'dist'), '-wine', join(root, 'build', 'e2e', 'standin'), '-log-games', ...args,
   ], { env: { ...process.env, ZOMBIES_PLUTONIUM_URL: process.env.ZOMBIES_E2E_PLUTONIUM } });
   const lines: string[] = [];
   const waiting = new Set<() => void>();
   const ready = new Promise<void>((resolve, reject) => {
     for (const out of [proc.stdout, proc.stderr]) {
-      createInterface({ input: out }).on('line', (line) => {
+      createInterface({ input: out }).on('line', (stamped) => {
+        const line = stamped.replace(logTime, ''); // the tests read the log's lines without the time before each
         lines.push(line);
         if (line.startsWith('server: players join on port')) resolve();
         for (const heard of waiting) heard();

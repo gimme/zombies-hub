@@ -4,8 +4,9 @@
 //
 // Its port, TCP and UDP, is published at a free port of this PC's loopback, where the players' Chrome reaches it, and
 // the page tells them that port (ZOMBIES_PUBLIC_PORT). Its settings are the tests': cheats (a test turns the zombies
-// off, or moves a player), rooms' games that wait 150 s for their players, the game files sent at any rate, and rooms
-// whose game starts with one player.
+// off, or moves a player), rooms' games that wait 150 s for their players, the game files sent at any rate, rooms
+// whose game starts with one player, and a log that takes all of each game's output (ZOMBIES_LOG_GAMES), which the
+// tests read the games by.
 //
 // ZOMBIES_TEST_GAME is what is mounted for the game files, a line each, <source>:<path in the container>: each of
 // their folders at its place in /game, or in Git Bash the volume docker/test-games.sh copied them into, as Wine can't
@@ -138,8 +139,11 @@ export interface StatusRow {
   name: string;
 }
 
+/** The time before each line of the server's log, which the tests read the lines without. */
+export const logTime = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} /;
+
 export class Server {
-  /** The server's log, a line each. */
+  /** The server's log, a line each, without the time before it (server.log in the results has it). */
   readonly lines: string[] = [];
   /** The page's address. */
   readonly url: string;
@@ -159,7 +163,7 @@ export class Server {
     this.out = createWriteStream(join(dir, 'server.log'));
     for (const stream of [proc.stdout!, proc.stderr!]) {
       createInterface({ input: stream }).on('line', (line) => {
-        this.lines.push(line);
+        this.lines.push(line.replace(logTime, ''));
         this.out.write(line + '\n');
         for (const heard of [...this.waiters]) heard();
       });
@@ -183,7 +187,7 @@ export class Server {
     const env: Record<string, string> = {
       PUID: '99', PGID: '100', ZOMBIES_MAP: map, ZOMBIES_CHEATS: '1', ZOMBIES_LOAD_TIMEOUT: '150s',
       ZOMBIES_DOWNLOAD_RATE: 'unlimited', ZOMBIES_MIN_PLAYERS: '1', ZOMBIES_MAX_PLAYERS: '4',
-      ZOMBIES_PUBLIC_PORT: String(port), ...options.env,
+      ZOMBIES_PUBLIC_PORT: String(port), ZOMBIES_LOG_GAMES: '1', ...options.env,
     };
     // What the server keeps in volumes: its copy of Plutonium, for Black Ops II games (options.t6), and its copy of
     // BOIII where the game files have Black Ops III (ZOMBIES_TEST_T7). A server whose game files have that game
@@ -300,7 +304,7 @@ export class Server {
 
   /** The address of the player's seat in the room's game (127.1.x.y), as the relay's log says. */
   seatOf(room: string, player: string): string | undefined {
-    const joined = this.all(new RegExp(`^relay: .* \\(${quote(player)}, room ${room}\\) joined( over UDP)?, as ` +
+    const joined = this.all(new RegExp(`^relay: ${quote(player)} \\(room ${room}\\) joined( over UDP)?, as ` +
       '(127\\.1\\.[0-9.]+):28960$')).at(-1);
     return joined && /, as (127\.1\.[0-9.]+):28960$/.exec(joined)![1];
   }

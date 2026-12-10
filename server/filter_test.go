@@ -40,7 +40,7 @@ func TestPlayerFilterPassesAsManyPacketsAsAClientSends(t *testing.T) {
 	var logged syncBuffer
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	f := newPlayerFilter("1.2.3.4:5 (A)")
+	f := newPlayerFilter("Ann (room KXQM)")
 	now := f.last
 	packet := []byte("hello")
 	passed := 0
@@ -66,7 +66,7 @@ func TestPlayerFilterPassesAsManyPacketsAsAClientSends(t *testing.T) {
 	if !f.pass(packet, later) {
 		t.Fatal("a packet after a dropped one: dropped")
 	}
-	if got := logged.String(); strings.Count(got, "relay: 1.2.3.4:5 (A): ") != 2 ||
+	if got := logged.String(); strings.Count(got, "relay: Ann (room KXQM): ") != 2 ||
 		!strings.Contains(got, ": sent more than 2000 packets a second, which no client does: the rest are dropped") ||
 		!strings.Contains(got, `: dropped a packet no client sends (10 bytes: "\xff\xff\xff\xffrcon x"), and drops the`) {
 		t.Fatalf("not once each:\n%s", got)
@@ -103,7 +103,7 @@ func TestRelayHandsGamesOnlyWhatClientsSend(t *testing.T) {
 	}
 	rcon := `: dropped a packet no client sends (22 bytes: "\xff\xff\xff\xffrcon secret status")`
 	if got := logged.String(); strings.Count(got, ": dropped a packet no client sends (") != 2 ||
-		!strings.Contains(got, " (A, room "+ts.code+")"+rcon) || !strings.Contains(got, " (WinA, room "+ts.code+")"+rcon) {
+		!strings.Contains(got, "relay: A (room "+ts.code+")"+rcon) || !strings.Contains(got, "relay: WinA (room "+ts.code+")"+rcon) {
 		t.Fatalf("not once for each player:\n%s", got)
 	}
 }
