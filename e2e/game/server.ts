@@ -426,9 +426,9 @@ export class Server {
     if (code !== 0 || !this.find(/^server: stopped$/, from)) {
       problems.push(`the server did not stop cleanly (exit code ${code})`);
     }
-    const split = this.find(/ datagrams, not one \(/);
+    const split = this.find(/ was split into [0-9]+ datagrams \(/);
     if (split) problems.push(split);
-    const dropped = this.find(/^relay: .*: (dropped a packet no client sends|sent more than [0-9]+ packets a second)/);
+    const dropped = this.find(/^relay: .*: warning: (dropped an invalid packet|more than [0-9]+ packets per second)/);
     if (dropped) problems.push(dropped);
     const asserts = [...new Set(this.all(/BO1_HEADLESS ASSERT: /))];
     if (asserts.length) problems.push(`${asserts.length} failed asserts in the games: ` +

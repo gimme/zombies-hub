@@ -377,7 +377,7 @@ func (t *t7Game) say(g *game, line string) {
 	select {
 	case t.send <- line:
 	default:
-		g.logf("its remote console has lines waiting; %q wasn't sent", line)
+		g.logf("remote console busy; %q was not sent", line)
 	}
 }
 
@@ -789,7 +789,7 @@ func (l *lobby) t7Names(r *room, rg *roomGame, clients []pcClient) {
 		}
 		want[slot] = name
 		if clients[i].name != name && rg.names[slot] != name {
-			log.Printf("server: %s's game is in room %s's game as %s: the game shows it as %s", s.player.name, r.code,
+			log.Printf("server: room %s: %s's game joined as %s; renamed to %s in the game", r.code, s.player.name,
 				clients[i].name, name)
 		}
 	}

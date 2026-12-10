@@ -326,7 +326,7 @@ func (r *relay) toPlayer(sess *webtransport.Session, conn *net.UDPConn, who stri
 		err := framePacket(packet, &nextID, sess.SendDatagram)
 		if _, ok := errors.AsType[*quic.DatagramTooLargeError](err); ok && !tooLarge && sess.Context().Err() == nil {
 			// The packet is lost, as on a path that drops such datagrams. The player keeps the session.
-			log.Printf("relay: %s: the path takes smaller datagrams than %d bytes: %v", who, maxDatagram, err)
+			log.Printf("relay: %s: warning: the network path is too small for %d-byte datagrams: %v", who, maxDatagram, err)
 			tooLarge = true
 		}
 	}, sess.Context().Done())
@@ -354,7 +354,7 @@ func logSplit(who, from string, packet []byte, logged *bool) {
 	if *logged || datagrams(len(packet)) == 1 || bytes.HasPrefix(packet, outOfBand) {
 		return
 	}
-	log.Printf("relay: %s: a netchan packet from %s took %d datagrams, not one (%d bytes)", who, from,
+	log.Printf("relay: %s: warning: a netchan packet from %s was split into %d datagrams (%d bytes)", who, from,
 		datagrams(len(packet)), len(packet))
 	*logged = true
 }
@@ -432,7 +432,7 @@ func (r *relay) newPCRoute(packet []byte, from *net.UDPAddr) *route {
 	rt := r.open(from, game, local, name, who)
 	if rt != nil {
 		rt.pc, rt.filter.pc = true, true
-		log.Printf("relay: %s asks to join over UDP, from a PC game", who)
+		log.Printf("relay: %s: join request over UDP from a PC game", who)
 	}
 	return rt
 }
@@ -459,7 +459,7 @@ func (r *relay) holds(rt *route, packet []byte) bool {
 	defer r.mu.Unlock()
 	if turn {
 		if rt.held != nil {
-			log.Printf("relay: %s joins, in their turn", who)
+			log.Printf("relay: %s: connect passed on (their turn)", who)
 		}
 		if rt.held = nil; rt.passed.IsZero() {
 			rt.passed = now
@@ -467,7 +467,7 @@ func (r *relay) holds(rt *route, packet []byte) bool {
 		return false
 	}
 	if rt.held == nil {
-		log.Printf("relay: %s waits to join until the players before them in their room have", who)
+		log.Printf("relay: %s: connect held until their turn", who)
 	}
 	rt.held = slices.Clone(packet) // the reader's buffer takes the next packet
 	return true
@@ -497,7 +497,7 @@ func (r *relay) letIn() {
 		}
 		r.mu.Unlock()
 		if gone {
-			log.Printf("relay: %s asks to join no more: the connect that waited for their turn is dropped", rt.who)
+			log.Printf("relay: %s: held connect dropped (the game stopped asking)", rt.who)
 			continue
 		}
 		turn, who := r.lobby.pcTurn(rt.local, name)
@@ -514,7 +514,7 @@ func (r *relay) letIn() {
 		}
 		r.mu.Unlock()
 		if packet != nil {
-			log.Printf("relay: %s joins, in their turn", who)
+			log.Printf("relay: %s: connect passed on (their turn)", who)
 			rt.sending.Lock()
 			rt.toGame.put(packet, r.oneWay())
 			rt.sending.Unlock()

@@ -422,7 +422,7 @@ func TestGameThatStopsAnsweringIsKilled(t *testing.T) {
 			if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 				t.Errorf("the game (pid %d) still runs: %v", pid, err)
 			}
-			if !strings.Contains(logged.String(), "game TEST: no answer for ") {
+			if !regexp.MustCompile(`game TEST: warning: no answer for \S+; killing the game\n`).MatchString(logged.String()) {
 				t.Errorf("the log does not say why it was killed:\n%s", logged.String())
 			}
 		})

@@ -276,7 +276,7 @@ func TestDiscordSignIn(t *testing.T) {
 	}
 	// the log names the players, and no Discord account's ID
 	if got := logged.String(); !strings.Contains(got, "server: Milo [ZM] signed in with Discord\n") ||
-		!strings.Contains(got, "server: Discord account stranger may not play: ") || strings.Contains(got, "(100)") ||
+		!strings.Contains(got, "server: Discord account stranger denied: ") || strings.Contains(got, "(100)") ||
 		strings.Contains(got, "(200)") {
 		t.Errorf("the log of the sign-ins:\n%s", got)
 	}

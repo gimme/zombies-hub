@@ -67,8 +67,8 @@ func TestPlayerFilterPassesAsManyPacketsAsAClientSends(t *testing.T) {
 		t.Fatal("a packet after a dropped one: dropped")
 	}
 	if got := logged.String(); strings.Count(got, "relay: Ann (room KXQM): ") != 2 ||
-		!strings.Contains(got, ": sent more than 2000 packets a second, which no client does: the rest are dropped") ||
-		!strings.Contains(got, `: dropped a packet no client sends (10 bytes: "\xff\xff\xff\xffrcon x"), and drops the`) {
+		!strings.Contains(got, ": warning: more than 2000 packets per second; the excess is dropped") ||
+		!strings.Contains(got, `: warning: dropped an invalid packet (10 bytes: "\xff\xff\xff\xffrcon x"); later ones are dropped`) {
 		t.Fatalf("not once each:\n%s", got)
 	}
 }
@@ -101,8 +101,8 @@ func TestRelayHandsGamesOnlyWhatClientsSend(t *testing.T) {
 	if _, got := udpExchange(t, win, voice); !bytes.Equal(got, voice) {
 		t.Errorf("the game got %q from Windows", got)
 	}
-	rcon := `: dropped a packet no client sends (22 bytes: "\xff\xff\xff\xffrcon secret status")`
-	if got := logged.String(); strings.Count(got, ": dropped a packet no client sends (") != 2 ||
+	rcon := `: warning: dropped an invalid packet (22 bytes: "\xff\xff\xff\xffrcon secret status")`
+	if got := logged.String(); strings.Count(got, ": warning: dropped an invalid packet (") != 2 ||
 		!strings.Contains(got, "relay: A (room "+ts.code+")"+rcon) || !strings.Contains(got, "relay: WinA (room "+ts.code+")"+rcon) {
 		t.Fatalf("not once for each player:\n%s", got)
 	}

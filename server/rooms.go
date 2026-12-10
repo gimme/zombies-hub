@@ -1536,12 +1536,12 @@ func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, pr
 		}
 		if r.size > most && size == 0 {
 			r.size = most
-			log.Printf("server: room %s takes %d players, as many as %s takes", r.code, most, mapTitle(mapName))
+			log.Printf("server: room %s takes %d players (the maximum for %s)", r.code, most, mapTitle(mapName))
 		}
 		// The room keeps the mods that a game on its new map can have: those of the map's title and versus.
 		if kept, not := modsOf(mapName, r.mods); mods == nil && not != nil {
 			r.mods = kept
-			log.Printf("server: room %s has mods %v, on %s", r.code, kept, mapTitle(mapName))
+			log.Printf("server: room %s has mods %v (those available on %s)", r.code, kept, mapTitle(mapName))
 		}
 		l.unready(r) // this also calls off a countdown to a game on the old map
 	}
@@ -2256,7 +2256,7 @@ func (l *lobby) setHand(p *player, on bool) {
 		return
 	}
 	p.byHand = on
-	log.Printf("server: %s joins the games of their own PC %s", p.asked, map[bool]string{true: "by hand", false: "with the launcher"}[on])
+	log.Printf("server: %s joins PC games %s", p.asked, map[bool]string{true: "manually", false: "with the launcher"}[on])
 	l.change()
 }
 

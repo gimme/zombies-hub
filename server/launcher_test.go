@@ -449,7 +449,7 @@ func TestLauncherLog(t *testing.T) {
 		l.launcherSweep(p)
 	}
 	quiet()
-	if n := count("Ann's launcher went quiet, while they are in no Black Ops II or III room: it rests"); n != 1 {
+	if n := count("Ann's launcher stopped responding outside a Black Ops II or III room"); n != 1 {
 		t.Errorf("a launcher that rests: logged %d times\n%s", n, logged.String())
 	}
 	do(l, ann.Token, "create", "map", "zm_standard_town")
@@ -458,7 +458,7 @@ func TestLauncherLog(t *testing.T) {
 		t.Errorf("the launcher, started again once it was taken as stopped: logged %d times\n%s", n, logged.String())
 	}
 	quiet()
-	if n := count("Ann's launcher went quiet in room "); n != 1 || count("went quiet") != 2 {
+	if n := count("Ann's launcher stopped responding in room "); n != 1 || count("stopped responding") != 2 {
 		t.Errorf("a launcher that went quiet in a Black Ops II room: logged %d times\n%s", n, logged.String())
 	}
 }

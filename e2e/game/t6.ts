@@ -134,7 +134,7 @@ export async function playGame(server: Server, room: string, players: T6Player[]
     expect((await player.say('ready', { ready: true })).trim(), `${player.name} is ready`).toBe('{}');
   }
   // Plutonium, downloaded the first time, and the map
-  await server.waitFor(new RegExp(`^server: room ${room}'s game is up: its players join it$`), 600_000, from);
+  await server.waitFor(new RegExp(`^server: room ${room}'s game is up$`), 600_000, from);
   // Mesa compiles a shader the first time the game draws it, and the player's game sends nothing meanwhile: the first
   // time, past the minute that the room's game waits for it before it drops it
   await server.console(`${room} set sv_timeout 600`);

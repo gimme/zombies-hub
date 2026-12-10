@@ -356,7 +356,7 @@ func (*t5Engine) watch(g *game, done <-chan struct{}, silent chan<- time.Duratio
 	}
 	conn, err := net.DialUDP("udp4", watchAddr(g.port), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: g.port})
 	if err != nil {
-		g.logf("can't tell whether it answers: %v", err)
+		g.logf("warning: cannot check whether the game responds: %v", err)
 		return
 	}
 	defer conn.Close()

@@ -113,7 +113,7 @@ func (g *game) command(line string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.stdin == nil {
-		g.logf("not running; %q wasn't sent", line)
+		g.logf("not running; %q was not sent", line)
 		return
 	}
 	g.engine.say(g, line)
@@ -198,7 +198,7 @@ func (g *game) runOnce(ctx context.Context) (*os.ProcessState, error) {
 		err = g.stop(cmd, exited)
 	case quiet := <-silent:
 		killed = silence{quiet}
-		g.logf("%v, so killing it", killed)
+		g.logf("warning: %v; killing the game", killed)
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		err = <-exited
 	}
@@ -328,7 +328,7 @@ func (g *game) stop(cmd *exec.Cmd, exited <-chan error) error {
 	case err := <-exited:
 		return err
 	case <-time.After(stopGrace):
-		g.logf("still running after %s, so killing it", stopGrace)
+		g.logf("warning: still running %s after the stop request; killing the game", stopGrace)
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		return <-exited
 	}
@@ -498,7 +498,7 @@ func (g *game) waitForPort(ctx context.Context) bool {
 			return true
 		}
 		if !waiting {
-			g.logf("UDP port %d is taken; waiting for it to be free", g.port)
+			g.logf("UDP port %d is in use; waiting", g.port)
 		}
 		select {
 		case <-ctx.Done():

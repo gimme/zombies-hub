@@ -244,7 +244,7 @@ func (t *t6Game) say(g *game, line string) {
 	select {
 	case t.send <- line:
 	default:
-		g.logf("its remote console has lines waiting; %q wasn't sent", line)
+		g.logf("remote console busy; %q was not sent", line)
 	}
 }
 

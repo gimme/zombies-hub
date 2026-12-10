@@ -78,7 +78,7 @@ type rcon struct {
 func (g *game) rconWatch(c rcon, done <-chan struct{}, silent chan<- time.Duration) {
 	conn, err := net.DialUDP("udp4", watchAddr(g.port), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: g.port})
 	if err != nil {
-		g.logf("no remote console, which the game is run by: %v", err)
+		g.logf("warning: no remote console, so the game cannot be controlled: %v", err)
 		silent <- 0
 		return
 	}
@@ -188,7 +188,7 @@ func (l *lobby) pcStatus(r *room, rg *roomGame, clients []pcClient) {
 	changed := false
 	if rg.up.IsZero() {
 		rg.up, changed = time.Now(), true
-		log.Printf("server: room %s's game is up: its players join it", r.code)
+		log.Printf("server: room %s's game is up", r.code)
 	}
 	// Several players can be behind one address. The seat of a game from that address is its player's by the name it
 	// plays under (pcWhose). The game's connect said the name, when it had one. The status says it again here, for a
@@ -254,8 +254,8 @@ func (rg *roomGame) pcWhose(code string, at *seat, name string) *seat {
 		return at
 	}
 	whose := rg.seats[j]
-	log.Printf("server: the game at %s in room %s is %s's, by its name, not %s's, whose address it comes from too",
-		at.local, code, whose.player.name, at.player.name)
+	log.Printf("server: room %s: the game at %s is %s's (matched by name), not %s's; both share an address",
+		code, at.local, whose.player.name, at.player.name)
 	at.local, whose.local = whose.local, at.local
 	at.in, whose.in = whose.in, at.in
 	at.slot, whose.slot = whose.slot, at.slot
@@ -476,8 +476,8 @@ func (l *lobby) pcSeat(ip netip.Addr, verb string) (game, local *net.UDPAddr, na
 				clear(l.t6().knocked)
 			}
 			l.t6().knocked[ip] = time.Now()
-			log.Printf("server: a game asks to join (%.16q) from an address where no page of room %s's players is, or their "+
-				"games are", verb, running)
+			log.Printf("server: warning: unexpected join request (%.16q): no player of room %s has a page open at that "+
+				"address, or each of them already has a game connected", verb, running)
 		}
 		return nil, nil, "", "", false
 	}

@@ -340,17 +340,17 @@ func TestRelayLogsNetchanPacketsThatTakeMoreThanOneDatagram(t *testing.T) {
 	// two on the way back when it is nearly as long as a datagram; a client's voice takes two each way
 	exchange(t, ctx, sess, append([]byte("\xff\xff\xff\xffv\x00"), randomPacket(maxFromPlayer-6)...))
 	exchange(t, ctx, sess, randomPacket(500))
-	if strings.Contains(logged.String(), " datagrams, not one ") {
+	if strings.Contains(logged.String(), " was split into ") {
 		t.Fatalf("an out-of-band packet or a small one logged:\n%s", logged.String())
 	}
 	exchange(t, ctx, sess, randomPacket(maxDatagram-1))
-	if n := strings.Count(logged.String(), " took 2 datagrams, not one "); n != 1 {
+	if n := strings.Count(logged.String(), " was split into 2 datagrams "); n != 1 {
 		t.Fatalf("a packet from the game that took two datagrams logged %d times:\n%s", n, logged.String())
 	}
 	exchange(t, ctx, sess, randomPacket(maxDatagram))
 	exchange(t, ctx, sess, randomPacket(maxDatagram))
-	if !strings.Contains(logged.String(), ": a netchan packet from the player took 2 datagrams, not one (1100 bytes)") ||
-		strings.Count(logged.String(), " datagrams, not one ") != 2 {
+	if !strings.Contains(logged.String(), ": warning: a netchan packet from the player was split into 2 datagrams (1100 bytes)") ||
+		strings.Count(logged.String(), " was split into ") != 2 {
 		t.Fatalf("not once each way:\n%s", logged.String())
 	}
 }

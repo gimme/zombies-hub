@@ -28,8 +28,7 @@ func (r *relay) setLag(arg string) {
 	if arg != "" {
 		ms, err := strconv.Atoi(arg)
 		if err != nil || ms < 0 || time.Duration(ms)*time.Millisecond > maxLag {
-			log.Printf("server: lag takes the milliseconds to add to every player's ping, 0 to %d, not %q",
-				maxLag.Milliseconds(), arg)
+			log.Printf("server: usage: lag <ms added to every player's ping, 0 to %d>; got %q", maxLag.Milliseconds(), arg)
 			return
 		}
 		r.lag.Store(int64(time.Duration(ms) * time.Millisecond))
@@ -39,9 +38,9 @@ func (r *relay) setLag(arg string) {
 
 func lagText(lag time.Duration) string {
 	if lag == 0 {
-		return "the relay adds no lag"
+		return "lag: none"
 	}
-	return fmt.Sprintf("the relay adds %d ms to every player's ping, %d ms each way", lag.Milliseconds(),
+	return fmt.Sprintf("lag: %d ms added to every player's ping (%d ms each way)", lag.Milliseconds(),
 		(lag / 2).Milliseconds())
 }
 

@@ -146,7 +146,7 @@ func (h *web) listFiles(s *sentFiles) *launcherFiles {
 		if !sends {
 			return nil // another mode's, which the same folder has where Steam installed it too, or not the game's
 		} else if !launcherapi.LocalPath(rel) {
-			log.Printf("files: %s's %q is not sent: a player's PC may not take its name", s.label, rel)
+			log.Printf("files: %s: %q is not sent (file name not allowed on a player's PC)", s.label, rel)
 			return nil
 		}
 		entries = append(entries, &manifestEntry{rel: rel, file: file, size: info.Size(), modTime: info.ModTime().UnixNano()})
@@ -241,8 +241,7 @@ func (h *web) launcherFits(w http.ResponseWriter, r *http.Request, of string) bo
 		if !p.launcher.old {
 			p.launcher.old = true
 			l.change()
-			log.Printf("server: %s's launcher is too old for this server (version %q): their room links to its latest release",
-				p.asked, sent)
+			log.Printf("server: %s's launcher is too old (version %q); the room links to the latest release", p.asked, sent)
 		}
 	}
 	l.mu.Unlock()
@@ -679,8 +678,8 @@ func (l *lobby) launcherPlay(p *player) launcherapi.Play {
 		if s.sent.IsZero() {
 			waits, whose := l.pcWaits(p)
 			if waits && !p.launcher.waits {
-				log.Printf("server: %s's launcher waits to join room %s's game until the game of %s has joined theirs: both are at "+
-					"one address", p.name, r.code, whose)
+				log.Printf("server: %s's launcher waits to join room %s's game until %s's game has joined (same address)",
+					p.name, r.code, whose)
 			}
 			if p.launcher.waits = waits; waits {
 				return play
@@ -880,12 +879,12 @@ func (l *lobby) setLauncher(p *player, rep launcherapi.Report) {
 	// The room has it until the next report of a launcher of the player's: the launcher ends.
 	if rep.Setup {
 		if !was.Setup {
-			log.Printf("server: %s's launcher has to be installed again on their Mac: %s", p.asked, rep.Failed)
+			log.Printf("server: %s's launcher needs reinstalling on their Mac: %s", p.asked, rep.Failed)
 		}
 		rep.Failed = ""
 	}
 	if rep.Failed != "" && rep.Failed != was.Failed {
-		log.Printf("server: %s's launcher failed: %s", p.asked, rep.Failed)
+		log.Printf("server: warning: %s's launcher failed: %s", p.asked, rep.Failed)
 	}
 	p.launcher.Report, p.launcher.at = rep, time.Now()
 	switch {
@@ -929,7 +928,7 @@ func (l *lobby) launcherTitle(p *player) string {
 // The caller holds l.mu.
 func (l *lobby) launcherQuit(p *player, rest bool) {
 	if rest {
-		log.Printf("server: %s's launcher rests: no page of theirs has been open for a while", p.asked)
+		log.Printf("server: %s's launcher is idle (no page open)", p.asked)
 	} else {
 		log.Printf("server: %s's launcher stopped", p.asked)
 	}
@@ -994,11 +993,11 @@ func (l *lobby) launcherSweep(p *player) {
 		// A launcher rests once its player has been in no room of its games for a while (launcher/main.go: idle). In
 		// such a room, one that goes quiet was closed without a word, as a crash closes it, or lost the server.
 		if r := p.room; r != nil && pcTitle(titleOf(r.mapName)) {
-			log.Printf("server: %s's launcher went quiet in room %s without saying that it stopped: it was closed, "+
-				"or lost the connection to the server", p.asked, r.code)
+			log.Printf("server: warning: %s's launcher stopped responding in room %s (closed, or connection lost)",
+				p.asked, r.code)
 		} else {
-			log.Printf("server: %s's launcher went quiet, while they are in no Black Ops II or III room: it rests, or was "+
-				"closed", p.asked)
+			log.Printf("server: %s's launcher stopped responding outside a Black Ops II or III room (idle or closed)",
+				p.asked)
 		}
 		l.launcherGone(p)
 	}

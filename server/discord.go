@@ -168,7 +168,7 @@ func (l *lobby) discordCallback(w http.ResponseWriter, req *http.Request) {
 	case state == "" || subtle.ConstantTimeCompare([]byte(state), []byte(q.Get("state"))) != 1:
 		// This is not the sign-in that this browser started. It is another browser's, an old one, or one through another
 		// host name.
-		log.Printf("server: a Discord sign-in came back without the state it went with")
+		log.Printf("server: Discord sign-in rejected: state mismatch")
 		back("failed")
 		return
 	case q.Get("error") == "access_denied":
@@ -187,7 +187,7 @@ func (l *lobby) discordCallback(w http.ResponseWriter, req *http.Request) {
 	var no denied
 	switch {
 	case errors.As(err, &no):
-		log.Printf("server: Discord account %s may not play: %v", logLine(u.Name, 100), err)
+		log.Printf("server: Discord account %s denied: %v", logLine(u.Name, 100), err)
 		back(string(no))
 		return
 	case err != nil:
@@ -280,10 +280,10 @@ func (l *lobby) checkDiscord(p *player) {
 	case p.discord != d:
 		// The player signed in again in the meantime, and the sign-in looked them up.
 	case errors.As(err, &no) || errors.Is(err, errRefused):
-		log.Printf("server: %s is signed out: %v", p.name, err)
+		log.Printf("server: %s signed out by the server: %v", p.name, err)
 		l.signOut(p)
 	case err != nil:
-		log.Printf("server: can't look %s up on Discord: %v", p.name, err)
+		log.Printf("server: Discord lookup of %s failed: %v", p.name, err)
 		d.Checked = time.Now()
 	default:
 		pictured := checked.Avatar != d.Avatar
