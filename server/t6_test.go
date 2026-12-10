@@ -1531,9 +1531,9 @@ func TestT6Turned(t *testing.T) {
 }
 
 // A room's game of Black Ops II that starts on a later round: Starting Round is a mod of that game's maps of co-op and
-// of Grief, and a room that goes to another map loses it. The game's settings have the round, as the game's own
-// setting of it. The game's rounds and its easter egg are no records, and its report is not kept: the room alone has
-// its result, which names the mod.
+// of Grief, and a room that goes to a map of Turned loses it. A room that comes from a Black Ops map keeps it, as the
+// mod is that title's too. The game's settings have the round, as the game's own setting of it. The game's rounds and
+// its easter egg are no records, and its report is not kept: the room alone has its result, which names the mod.
 func TestT6StartingRound(t *testing.T) {
 	l, target := t6Lobby(t)
 	l.maps = func() []string {
@@ -1542,10 +1542,17 @@ func TestT6StartingRound(t *testing.T) {
 	a, b := l.hello("", "Ann").Token, l.hello("", "Bob").Token
 	do(l, a, "create", "map", "zombie_theater")
 	do(l, b, "join", "room", l.viewOf(a).Room.Code)
-	if err := setMods(l, a, "startround=20"); err != "Black Ops games can't have Starting Round." {
-		t.Errorf("a T5 room took Starting Round: %q", err)
+	if err := setMods(l, a, "grief", "startround=20"); err != "" {
+		t.Fatal(err)
+	}
+	do(l, a, "room", "map", "zm_standard_town")
+	if got := l.viewOf(b).Room.Mods; !slices.Equal(got, []string{"startround=20"}) {
+		t.Errorf("the mods of a room that went from a T5 map to a T6 map: %v", got)
 	}
 	do(l, a, "room", "map", "zm_cleansed_diner")
+	if got := l.viewOf(b).Room.Mods; len(got) != 0 {
+		t.Errorf("the mods of a room that went to a map of Turned: %v", got)
+	}
 	if err := setMods(l, a, "startround=20"); err != "Turned games can't have Starting Round." {
 		t.Errorf("a room of Turned took Starting Round: %q", err)
 	}

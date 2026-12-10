@@ -100,7 +100,7 @@ func TestT7Prepare(t *testing.T) {
 	t.Setenv("WINEPREFIX", "") // no Wine here, so no user of it to give BOIII's data
 	newGame := func() *game {
 		g := &game{name: "ABCD", dir: dir, home: filepath.Join(t.TempDir(), "home"), ip: "127.0.0.1", port: 3100,
-			engine: newT7Game(copy, server, "zm_factory", 4, "secret")}
+			engine: newT7Game(copy, server, "zm_factory", 4, "secret", nil)}
 		if err := os.MkdirAll(g.home, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -143,6 +143,9 @@ func TestT7Prepare(t *testing.T) {
 			t.Errorf("the config lacks %q:\n%s", line, cfg)
 		}
 	}
+	if strings.Contains(string(cfg), "startRound") {
+		t.Errorf("the config of a game without Starting Round sets its round:\n%s", cfg)
+	}
 	for name, want := range map[string]string{"lobby.gsc": t7Script, "lobby_names.gsc": t7NameScript} {
 		if script, _ := os.ReadFile(filepath.Join(g.home, "boiii", "custom_scripts", "zm", name)); string(script) != want {
 			t.Errorf("the home's script %s is not the server's: %d bytes", name, len(script))
@@ -166,6 +169,19 @@ func TestT7Prepare(t *testing.T) {
 		t.Errorf("a run that fetches has the fetched fastfile already: %v", err)
 	}
 
+	// a game with Starting Round has the room's round after the game's settings of Zombies, which set the game's own
+	late := newGame()
+	late.t7().mods = []string{"startround=20"}
+	if _, _, _, err := late.engine.prepare(context.Background(), late); err != nil {
+		t.Fatal(err)
+	}
+	defer late.t7().leave()
+	cfg, _ = os.ReadFile(filepath.Join(late.home, "zone", "lobby.cfg"))
+	if !strings.Contains(string(cfg), `exec "gamedata/gamesettings/zm/gamesettings_zclassic.cfg"`+
+		"\ngametype_setting startRound 20\n") {
+		t.Errorf("the config of a game with Starting Round:\n%s", cfg)
+	}
+
 	bad := newGame()
 	bad.t7().mapName = "zm_classic_tomb"
 	if _, _, _, err := bad.engine.prepare(context.Background(), bad); err == nil {
@@ -180,7 +196,7 @@ func TestT7Free(t *testing.T) {
 		t.Errorf("a server without the game: %v", err)
 	}
 	title.copy = &t7Copy{Copy: &boiii.Copy{Dir: t.TempDir(), Client: &http.Client{}}}
-	title.newGame = func(string, string, int, int, string) *game { return nil }
+	title.newGame = func(string, string, int, int, string, []string) *game { return nil }
 	if err := title.free(nil); err == nil || !strings.Contains(err.Error(), "getting Black Ops III ready") {
 		t.Errorf("a server that has not fetched: %v", err)
 	}
@@ -195,7 +211,7 @@ func TestT7Free(t *testing.T) {
 // the name back when the slot has no such client. It names no client while a game from the client's address is yet
 // to come: the names tell those games apart.
 func TestT7Names(t *testing.T) {
-	eng := newT7Game(nil, "", "zm_factory", 4, "pw")
+	eng := newT7Game(nil, "", "zm_factory", 4, "pw", nil)
 	g := &game{engine: eng, stdin: os.Stdin, output: io.Discard}
 	l, r := &lobby{}, &room{code: "ROOM"}
 	home, away := netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.0.0.2")
@@ -260,7 +276,7 @@ func TestT7Names(t *testing.T) {
 // was told a name for is told its player's name, also when it plays under that name, and that name is taken back in
 // turn once the client is gone.
 func TestT7NamesTheNextClientOfASlot(t *testing.T) {
-	eng := newT7Game(nil, "", "zm_factory", 4, "pw")
+	eng := newT7Game(nil, "", "zm_factory", 4, "pw", nil)
 	g := &game{engine: eng, stdin: os.Stdin, output: io.Discard}
 	l, r := &lobby{}, &room{code: "ROOM"}
 	seatOf := func(name, addr string, n int) *seat {
@@ -413,6 +429,37 @@ func TestT7Egg(t *testing.T) {
 				t.Errorf("%s: %s's easter eggs: %+v", mapName, p.name, p.eggs)
 			}
 		}
+	}
+}
+
+// A T7 room's game that starts on a later round (Starting Round) sets no records: its rounds and its easter egg are
+// none, and the lobby keeps no report of it, nor of its players' GobbleGums. The script's line of the round that the
+// game's setting has is for the game's log alone.
+func TestT7StartingRound(t *testing.T) {
+	l := newLobby(context.Background())
+	ann, bob := &player{id: "aaaa0001", name: "Ann"}, &player{id: "bbbb0002", name: "Bob"}
+	seatOf := func(p *player, slot int) *seat {
+		return &seat{player: p, local: &net.UDPAddr{IP: net.IPv4(127, 1, 0, byte(slot+1)), Port: 28960}, in: true, slot: slot}
+	}
+	r := &room{code: "ROOM", mapName: "zm_castle", mods: []string{"startround=20"}}
+	rg := &roomGame{seats: []*seat{seatOf(ann, 0), seatOf(bob, 1)}, started: true, round1: time.Now()}
+	r.game = rg
+	for _, line := range []string{"mod startround 20", "stats 0 10000 10000 0 0 0 0 0 0",
+		"stats 1 10000 10000 0 0 0 0 0 0", "round 20", "gum chew zm_bgb_perkaholic 3 1", "egg 0 0 1",
+		"stats 0 14250 9620 14 3 0 1 2 0", "stats 1 12900 8450 10 2 1 0 0 0", "round 21"} {
+		l.pcSaid(r, rg, "zombies_lobby: "+line)
+	}
+	if len(rg.rounds) != 2 || rg.rounds[0].round != 20 || rg.rounds[1].round != 21 {
+		t.Errorf("the rounds of a game that started on round 20: %+v", rg.rounds)
+	}
+	for _, p := range []*player{ann, bob} {
+		if len(p.rounds) != 0 || len(p.eggs) != 0 {
+			t.Errorf("%s's records of a game that started on round 20: %+v, %+v", p.name, p.rounds, p.eggs)
+		}
+	}
+	if rg.report != nil || len(l.reports) != 0 || len(l.unsavedGames) != 0 {
+		t.Errorf("a game that started on round 20 left a report: %+v, %d kept, %d of them to save", rg.report,
+			len(l.reports), len(l.unsavedGames))
 	}
 }
 

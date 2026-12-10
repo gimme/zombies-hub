@@ -214,7 +214,7 @@ func (l *lobby) gameLine(r *room, rg *roomGame, line string) {
 				l.quitGame(r, s)
 			}
 		}
-	case "start": // round 1 begins: everyone is in
+	case "start": // the game's first round begins: everyone is in
 		rg.started, rg.round1 = true, time.Now()
 		log.Printf("server: room %s's game has begun", r.code)
 	// A player's line of the scoreboard, printed before "round" and "over". For example,
@@ -225,7 +225,9 @@ func (l *lobby) gameLine(r *room, rg *roomGame, line string) {
 			rg.scored(fields[0], fields[1:])
 		}
 		return // no page shows them yet
-	case "round": // a round begins: "round 5"
+	// A round begins: "round 5". A game with Starting Round says none before the room's (bo1-zombies/src/server_mp/
+	// sv_lobby_mp.cpp: SV_Lobby_NewRound).
+	case "round":
 		round, _ := strconv.Atoi(arg)
 		rg.roundBegins(round)
 		l.keepRounds(r, rg, l.result(r, rg, max(round, 0)))
@@ -236,9 +238,12 @@ func (l *lobby) gameLine(r *room, rg *roomGame, line string) {
 		rg.ending = gameOverText(rg.result)
 		l.keepRounds(r, rg, rg.result)
 		log.Printf("server: room %s's game is over", r.code)
-	case "dstat": // the level changed a player's stat: "dstat 127.1.0.4:28960 zombie_kills 412"
+	// The level changed a player's stat: "dstat 127.1.0.4:28960 zombie_kills 412". A game that sets no records
+	// (room.records: one that started past round 1) leaves the stats that the server keeps of its players as they
+	// were, the level's own best round and easter eggs among them, and no easter egg of it is a record.
+	case "dstat":
 		fields := strings.Fields(arg)
-		if len(fields) != 3 || !statName.MatchString(fields[1]) {
+		if len(fields) != 3 || !statName.MatchString(fields[1]) || !r.records() {
 			return
 		}
 		value, err := strconv.ParseInt(fields[2], 10, 32)

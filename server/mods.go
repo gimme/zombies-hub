@@ -11,8 +11,8 @@ import (
 // one of their values, and it is off at the first, which is the game's own value. Any other mod is a switch: on or
 // off. A mod is for the games of some titles (Titles). In a Black Ops game it is a dvar on the engine's command line
 // (dvar, modArgs), and the engine implements it. In a Black Ops II game it is a dvar in the game's config, and the
-// server's script implements it (t6.go: t6ModDvar, t6Script). Starting Round is the game's own there, and the game's
-// settings have it (t6Prepare).
+// server's script implements it (t6.go: t6ModDvar, t6Script). Starting Round is the game's own there and in Black Ops
+// III, and the game's settings have it (t6Prepare, t7Prepare). It is the one mod of a Black Ops III game.
 type mod struct {
 	ID      string      `json:"id"`
 	Name    string      `json:"name"`
@@ -45,12 +45,15 @@ var modList = []mod{
 		Titles:  []string{t5, t6},
 		dvar:    "bo1_mod_zombiecap"}, // s_scrZombieCap
 	// The round a Black Ops II game starts on is a setting of the game's own (startRound, which takes 1 to 31), on
-	// every map. The level starts each player with 500 points for each round of it, and its zombies are that round's
-	// (maps/mp/zombies/_zm.gsc: init_levelvars). So a game that starts past round 1 sets no records (leaderboards.go:
+	// every map, and Black Ops III has the same setting. The level starts each player with 500 points for each round of
+	// it, and its zombies are that round's (maps/mp/zombies/_zm.gsc and scripts/zm/_zm.gsc: init_levelvars). Black Ops
+	// has no such setting: its level starts on round 1, and the engine rewrites the level's scripts to start it as the
+	// later games do (s_scrStartRound). So a game that starts past round 1 sets no records (leaderboards.go:
 	// room.records). Turned counts no rounds.
 	{ID: "startround", Name: "Starting Round", Desc: "The round the game starts on.",
 		Options: []modOption{{Value: 1}, {Value: 5}, {Value: 10}, {Value: 15}, {Value: 20}, {Value: 30}},
-		Titles:  []string{t6}, Not: []string{turned}},
+		Titles:  []string{t5, t6, t7}, Not: []string{turned},
+		dvar: "bo1_mod_startround"},
 }
 
 // can reports whether a game on the map can have the mod: the map's title is one of the mod's, and the map's versus

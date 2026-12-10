@@ -173,8 +173,8 @@ func TestModsOfTitle(t *testing.T) {
 	}
 }
 
-// Starting Round is a mod with options of Black Ops II's games, on its maps of co-op and of Grief: Turned counts no
-// rounds. A game without it starts on round 1.
+// Starting Round is a mod with options of every title's games, but for Black Ops II's of Turned, which counts no
+// rounds. A game without it starts on round 1. A Black Ops game has it on the engine's command line.
 func TestStartingRound(t *testing.T) {
 	for _, c := range []struct {
 		names []string
@@ -202,8 +202,8 @@ func TestStartingRound(t *testing.T) {
 	}
 	on := []string{"uniquewallweapons", "startround=20"}
 	for mapName, want := range map[string][]string{
-		"zm_classic_tomb": on, "zm_standard_town": on, "zm_grief_town": on,
-		"zm_cleansed_diner": {"uniquewallweapons"}, "zombie_theater": {"uniquewallweapons"}, "zm_zod": nil,
+		"zm_classic_tomb": on, "zm_standard_town": on, "zm_grief_town": on, "zombie_theater": on,
+		"zm_cleansed_diner": {"uniquewallweapons"}, "zm_zod": {"startround=20"},
 	} {
 		kept, not := modsOf(mapName, on)
 		if !slices.Equal(kept, want) || (not == nil) != (len(kept) == len(on)) {
@@ -212,8 +212,73 @@ func TestStartingRound(t *testing.T) {
 	}
 	// the page is told which games can't have it
 	start := modList[slices.IndexFunc(modList, func(m mod) bool { return m.ID == "startround" })]
-	if text, _ := json.Marshal(start); !strings.Contains(string(text), `"titles":["t6"],"not":["turned"]`) {
+	if text, _ := json.Marshal(start); !strings.Contains(string(text), `"titles":["t5","t6","t7"],"not":["turned"]`) {
 		t.Errorf("the mod the page is told: %s", text)
+	}
+	// the engine of a Black Ops game is told the round, after the mods before it in the list
+	want := []string{"+set", "bo1_mod_zombiecap", "32", "+set", "bo1_mod_startround", "20"}
+	if args := modArgs([]string{"zombiecap=32", "startround=20"}); !slices.Equal(args, want) {
+		t.Errorf("the command line of a Black Ops game with Starting Round: %v", args)
+	}
+}
+
+// A room's game of Black Ops that starts on a later round has the mod on the engine's command line, and the engine
+// starts the level on that round. The game's rounds and its easter egg are no records, the server keeps nothing of
+// what the level changes of its players' stats, and its report is not kept: the room alone has its result, which
+// names the mod.
+func TestT5StartingRound(t *testing.T) {
+	l := testLobby(t)
+	l.maps = func() []string { return []string{"zombie_theater", "zombie_moon"} }
+	ann, bob := l.hello("", "Ann"), l.hello("", "Bob")
+	openPage(t, l, ann.Token)
+	openPage(t, l, bob.Token)
+	do(l, ann.Token, "create", "map", "zombie_moon")
+	code := l.viewOf(ann.Token).Room.Code
+	do(l, bob.Token, "join", "room", code)
+	mods := []string{"startround=20"}
+	if err := setMods(l, ann.Token, mods...); err != "" {
+		t.Fatal(err)
+	}
+	startGame(t, l, ann.Token, bob.Token)
+	waitRunning(t, l, ann.Token)
+	l.mu.Lock()
+	args := l.playerOf(ann.Token).room.game.g.engine.(*t5Engine).args
+	l.mu.Unlock()
+	set, load := slices.Index(args, "bo1_mod_startround"), slices.Index(args, "+map")
+	if set < 1 || args[set-1] != "+set" || args[set+1] != "20" || load < set {
+		t.Errorf("the game's command line: %v", args)
+	}
+	annAt, bobAt := l.seatAddr(ann.Token), l.seatAddr(bob.Token)
+	l.command(code + " print bo1_lobby: start")
+	for _, line := range []string{
+		"stats " + annAt + " 10000 10000 0 0 0 0",
+		"stats " + bobAt + " 10000 10000 0 0 0 0",
+		"round 20",
+		"dstat " + annAt + " ZOMBIE_MOON_SIDEQUEST_TOTAL 1", // the map's easter egg, done
+		"dstat " + bobAt + " zombie_kills 412",
+		"stats " + annAt + " 14250 9620 14 3 0 1",
+		"stats " + bobAt + " 12900 8450 10 2 1 0",
+		"over 21",
+	} {
+		l.command(code + " print bo1_lobby: " + line)
+	}
+	res := waitView(t, l, ann.Token, "the room's report", func(v view) bool {
+		return v.Room != nil && v.Room.Result != nil
+	}).Room.Result
+	if res.Round != 21 || len(res.Players) != 2 || !slices.Equal(res.Mods, mods) {
+		t.Errorf("the report of a game that started on round 20: %+v", res)
+	}
+	for _, token := range []string{ann.Token, bob.Token} {
+		if rounds, eggs := recordsOf(l, token); len(rounds) != 0 || len(eggs) != 0 {
+			t.Errorf("records of a game that started on round 20: %+v, %+v", rounds, eggs)
+		}
+	}
+	l.mu.Lock()
+	kept := len(l.playerOf(ann.Token).stats) + len(l.playerOf(bob.Token).stats)
+	reports, unsaved := len(l.reports), len(l.unsavedGames)
+	l.mu.Unlock()
+	if kept != 0 || reports != 0 || unsaved != 0 {
+		t.Errorf("a game that started on round 20 left %d stats, %d reports, %d of them to save", kept, reports, unsaved)
 	}
 }
 

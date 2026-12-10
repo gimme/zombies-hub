@@ -243,7 +243,7 @@ func run() int {
 	// downloads (t7Fetch).
 	ports := gamePorts(*gamePort, *maxGames+1, *port)
 	var t7Boiii *t7Copy
-	var newT7 func(code, mapName, home string, port, size int, password string) *game
+	var newT7 func(code, mapName, home string, port, size int, password string, mods []string) *game
 	if len(t7Maps) > 0 {
 		if *boiiiDir == "" {
 			*boiiiDir = filepath.Join(*dataDir, "boiii")
@@ -251,11 +251,11 @@ func run() int {
 		t7Boiii = &t7Copy{Copy: &boiii.Copy{Dir: *boiiiDir, URL: env("ZOMBIES_BOIII_URL", boiii.Manifest),
 			Client: &http.Client{Timeout: 10 * time.Minute}, State: "zombies-server-files.json", Logf: log.Printf},
 			exe: filepath.Join(t7ServerFiles, filepath.FromSlash(t7Exe))}
-		newT7 = func(code, mapName, home string, port, size int, password string) *game {
+		newT7 = func(code, mapName, home string, port, size int, password string, mods []string) *game {
 			g := &game{
 				name: code, wine: *wine, uid: gameUID, dir: t7Files, logDir: filepath.Join(*dataDir, "logs"),
 				home: home, ip: "127.0.0.1", port: port, output: prefixed{"[" + code + "] ", output},
-				engine:       newT7Game(t7Boiii, t7ServerFiles, mapName, size, password),
+				engine:       newT7Game(t7Boiii, t7ServerFiles, mapName, size, password, mods),
 				startTimeout: max(5*time.Minute, *hangTimeout),
 			}
 			if *hangTimeout > 0 {
@@ -279,7 +279,7 @@ func run() int {
 		}
 		log.Printf("server: Black Ops III's server fetches its files from the game's publisher, once (into %s)",
 			t7Boiii.lpc())
-		g := newT7("fetch", "", filepath.Join(*boiiiDir, "fetch"), ports[len(ports)-1], 1, randomHex(8))
+		g := newT7("fetch", "", filepath.Join(*boiiiDir, "fetch"), ports[len(ports)-1], 1, randomHex(8), nil)
 		g.kind = "fetch"
 		return t7Fetch(ctx, g)
 	}
@@ -381,9 +381,9 @@ func run() int {
 	}
 	if len(t7Maps) > 0 {
 		l.t7().copy = t7Boiii
-		l.t7().newGame = func(code, mapName string, port, players int, password string) *game {
+		l.t7().newGame = func(code, mapName string, port, players int, password string, mods []string) *game {
 			home := filepath.Join(*dataDir, "game", strconv.Itoa(slices.Index(l.gamePorts, port)+1))
-			return newT7(code, mapName, home, port, l.sizeFor(mapName), password)
+			return newT7(code, mapName, home, port, l.sizeFor(mapName), password, mods)
 		}
 		// Steam's server has what it downloads from the entrypoint's run, before the image's firewall was up
 		// (-t7-fetch). A server that runs without the entrypoint fetches it now, and its rooms play Black Ops III

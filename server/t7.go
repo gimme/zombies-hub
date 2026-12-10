@@ -109,9 +109,9 @@ var t7MapList = []mapEntry{
 
 // t7Title is the title (title.go) for Black Ops III.
 type t7Title struct {
-	// newGame makes the game for a room on the given port. newGame is nil on a server without T7's game files, where
-	// no room plays a T7 map.
-	newGame func(code, mapName string, port, players int, password string) *game
+	// newGame makes the game for a room on the given port, with the room's mods. newGame is nil on a server without
+	// T7's game files, where no room plays a T7 map.
+	newGame func(code, mapName string, port, players int, password string, mods []string) *game
 	// copy is the server's copy of BOIII, which the games run. It is nil on a server without T7's game files.
 	copy *t7Copy
 }
@@ -142,7 +142,7 @@ func (t *t7Title) free(*lobby) error {
 
 // begin makes Steam's dedicated server that is r's game.
 func (t *t7Title) begin(l *lobby, r *room, rg *roomGame) *game {
-	g := t.newGame(r.code, r.mapName, rg.port, len(rg.seats), r.password)
+	g := t.newGame(r.code, r.mapName, rg.port, len(rg.seats), r.password, r.mods)
 	g.lines = func(line string) { l.pcSaid(r, rg, line) }
 	g.t7().status = func(clients []pcClient) {
 		l.pcStatus(r, rg, clients)
@@ -330,6 +330,7 @@ type t7Game struct {
 	server  string      // the folder of Steam's dedicated server (t7Server)
 	mapName string      // one of t7MapList
 	size    int         // the most players it takes (com_maxclients)
+	mods    []string    // the mods it has, as its room has them (room.mods), for the game's settings (t7Prepare)
 	// password is the password a client joins it with (g_password), and rcon its remote console's, which only the
 	// server has.
 	password, rcon string
@@ -343,9 +344,9 @@ type t7Game struct {
 	fetch bool
 }
 
-func newT7Game(copy *t7Copy, server, mapName string, size int, password string) *t7Game {
-	return &t7Game{copy: copy, server: server, mapName: mapName, size: size, password: password, rcon: randomHex(16),
-		send: make(chan string, 16)}
+func newT7Game(copy *t7Copy, server, mapName string, size int, password string, mods []string) *t7Game {
+	return &t7Game{copy: copy, server: server, mapName: mapName, size: size, mods: mods, password: password,
+		rcon: randomHex(16), send: make(chan string, 16)}
 }
 
 // prepare makes the game's home the game's folder (t7Prepare). The game runs from its home.
@@ -409,7 +410,12 @@ func (t *t7Game) quit(g *game) bool {
 //	zombies_lobby: exit                             the game's end has played out
 //
 // The level's scripts keep each of these numbers on the player (scripts/zm/_zm.gsc and its neighbours, as the game's
-// mod tools have them). The script has none of the rooms' mods.
+// mod tools have them). The script has none of the rooms' mods. Starting Round, the one mod of a T7 room (mods.go), is
+// not the script's: the round is the game's own setting, which the game's config sets (t7Prepare), and the level
+// starts on it (_zm.gsc: init_levelvars, which also gives each player 500 points for each round of it). The script
+// only reports the round that the game's setting has, when it is past round 1, for the game's log:
+//
+//	zombies_lobby: mod startround 20
 //
 // A map's main quest is done when the level says so to its own scripts, as on a T6 map: with a notify of the level,
 // or with a flag of the level, which notifies the level by the flag's name as it is set (scripts/shared/
@@ -470,6 +476,10 @@ function __init__()
 function init()
 {
 	println("zombies_lobby: level");
+
+	if (GetGametypeSetting("startRound") > 1)
+		println("zombies_lobby: mod startround " + GetGametypeSetting("startRound"));
+
 	level thread rounds();
 	level thread gums();
 	level thread egg();
@@ -832,6 +842,11 @@ var t7Home = []string{"BlackOps3_UnrankedDedicatedServer.exe", "steam_api64.dll"
 // sv_skip_lobby, sv_maprotation: BOIII's lobby script reads them, data/lobby_scripts), so its players join a game
 // that runs. It is told not to ask the game's publisher for its fastfile of the day (live_useLPC), which it has. The
 // game sets live_useLPC as it starts, whatever its command line says, so only the config can.
+//
+// The config execs the game's settings of Zombies, as the configs of BOIII's servers do
+// (https://github.com/Dss0/t7-server-config). Those set the round a game starts on to 1 (gametype_setting startRound).
+// A game with Starting Round (mods.go) has the room's round after them, as the game's own setting of it, which the
+// level reads as it starts.
 func (g *game) t7Prepare(ctx context.Context) error {
 	t := g.t7()
 	if !t.fetch && !slices.ContainsFunc(t7MapList, func(m mapEntry) bool { return m.name == t.mapName }) {
@@ -903,6 +918,9 @@ exec "gamedata/gamesettings/zm/gamesettings_default.cfg"
 exec "gamedata/configs/common/default_xboxlive.cfg"
 exec "gamedata/gamesettings/zm/gamesettings_zclassic.cfg"
 `, g.name, g.name, t.size, t.password, t.rcon)
+	if round := startRound(t.mods); round > 1 {
+		cfg += fmt.Sprintf("gametype_setting startRound %d\n", round)
+	}
 	if !t.fetch {
 		cfg += fmt.Sprintf("set live_useLPC 0\nset sv_skip_lobby 1\nset sv_maprotation \"gametype zclassic map %s\"\n",
 			t.mapName)

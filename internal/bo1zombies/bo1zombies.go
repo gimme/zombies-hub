@@ -24,8 +24,8 @@ import (
 // Version and SHA256 pin the engine build that this version of the server runs: a release of bo1-zombies and the
 // SHA-256 of its archive. To move to a new release, change both. The release's notes have the SHA-256.
 const (
-	Version = "v2"
-	SHA256  = "5e0289232a8dd8eab7b4643de41a8dabac13b3dcdd2ff1e536e38c072cd51c7f"
+	Version = "v3"
+	SHA256  = "550f4fabd253f6e78a3e457235857d4fc49114992a756dede913b6540b240fbe"
 )
 
 // URL is the default download address. "{version}" is replaced with the release's version.
