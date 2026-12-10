@@ -107,6 +107,8 @@ The container's log has the server's messages, each with the time before it. Of 
 
 The log names players by their names. It has no player's address and no Discord account ID.
 
+Docker keeps all of a container's log unless it is told not to. `compose.yaml` and the Unraid template keep it to 3 files of 10 MB (`--log-driver=json-file --log-opt max-size=10m --log-opt max-file=3` with `docker run`).
+
 ## Launcher updates
 
 Players install the launcher for Black Ops II and Black Ops III from the [releases of zombies-hub](https://github.com/gimme/zombies-hub/releases) on GitHub. The room's page links to the latest launcher there. The image has no launcher in it.
