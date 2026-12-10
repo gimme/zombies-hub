@@ -424,6 +424,14 @@ func (t *t7Game) quit(g *game) bool {
 //
 //	zombies_lobby: mod startround 20
 //
+// The setting goes back to 1 once the level has read it: as the gametype starts (init), which is before a player can
+// join. A player's game has the server's settings from the time it joins, and its round counter counts from its copy
+// of this one. The counter shows the rounds played, which the game has as one more than the round, less startRound
+// (IsZombieRoundOnesDigitEqualTo in ui/uieditor/conditions.lua, and ZmRnd.lua, as
+// https://github.com/KingslayerKyle/T7LuaRepo has the game's Lua). With the setting at 1 that is the round. A game
+// whose setting stayed 30 had round 30 in all but its counter, which showed 1, and 2 on round 31. The level keeps the
+// round that it read (level.start_round) and reads the setting nowhere else, and no other script does.
+//
 // A map's main quest is done when the level says so to its own scripts, as on a T6 map: with a notify of the level,
 // or with a flag of the level, which notifies the level by the flag's name as it is set (scripts/shared/
 // flag_shared.gsc: set). Where the level gives an achievement for the quest, it gives it then. The scripts of the
@@ -486,6 +494,11 @@ function __init__()
 
 function init()
 {
+	// Starting Round: the level has read its round, and the setting goes back to 1 before a player joins. Their game
+	// has the server's setting, and its round counter counts from it: it showed round 30 as 1
+	if (GetDvarInt("zombies_mod_startround") > 1 && isdefined(level.start_round))
+		SetGametypeSetting("startRound", 1);
+
 	println("zombies_lobby: level");
 
 	if (isdefined(level.round_number) && level.round_number > 1)

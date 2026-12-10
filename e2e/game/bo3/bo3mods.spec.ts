@@ -6,6 +6,10 @@
 //
 // The game's config can't set it: the game execs its own settings of Zombies again after the config, as it makes its
 // lobby and as it sets the game up, and a game whose config alone had the round started on round 1.
+//
+// The script puts the setting back to 1 once the level has read it, before it says that the level runs: a player's
+// round counter counts from their game's copy of the setting, and showed round 30 as 1. The level is on round 30 all
+// the same, as the script reports after it. What a player's game shows has no test here.
 import { expect, test } from '../fixtures';
 
 test.use({ serverOptions: { t7: true } });

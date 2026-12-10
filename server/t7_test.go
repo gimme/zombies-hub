@@ -171,7 +171,9 @@ func TestT7Prepare(t *testing.T) {
 
 	// A game with Starting Round has the room's round in a dvar, which the server's script makes the game's own
 	// setting as its first function runs, ahead of the level's scripts. The config sets no setting of the game
-	// itself: the game execs its own settings again after the config, which would undo it.
+	// itself: the game execs its own settings again after the config, which would undo it. As the gametype starts,
+	// the level has read its round, and the script puts the setting back to 1, ahead of the line that has the players
+	// join: a player's round counter counts from their game's copy of the setting.
 	late := newGame()
 	late.t7().mods = []string{"startround=20"}
 	if _, _, _, err := late.engine.prepare(context.Background(), late); err != nil {
@@ -186,6 +188,12 @@ func TestT7Prepare(t *testing.T) {
 	first := t7Script[strings.Index(t7Script, "function __init__()"):strings.Index(t7Script, "function init()")]
 	if !strings.Contains(first, `SetGametypeSetting("startRound", GetDvarInt("zombies_mod_startround"));`) {
 		t.Errorf("the script's first function doesn't set the game's round:\n%s", first)
+	}
+	starts := t7Script[strings.Index(t7Script, "function init()"):]
+	back, level := strings.Index(starts, `SetGametypeSetting("startRound", 1);`), strings.Index(starts, `println("zombies_lobby: level");`)
+	if back < 0 || level < 0 || back > level {
+		t.Errorf("the script doesn't put the game's setting of the round back before it says that the level runs:\n%s",
+			starts[:max(level, 0)])
 	}
 
 	bad := newGame()
