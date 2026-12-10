@@ -143,7 +143,7 @@ func TestT7Prepare(t *testing.T) {
 			t.Errorf("the config lacks %q:\n%s", line, cfg)
 		}
 	}
-	if strings.Contains(string(cfg), "startRound") {
+	if strings.Contains(string(cfg), "startround") || strings.Contains(string(cfg), "gametype_setting") {
 		t.Errorf("the config of a game without Starting Round sets its round:\n%s", cfg)
 	}
 	for name, want := range map[string]string{"lobby.gsc": t7Script, "lobby_names.gsc": t7NameScript} {
@@ -169,7 +169,9 @@ func TestT7Prepare(t *testing.T) {
 		t.Errorf("a run that fetches has the fetched fastfile already: %v", err)
 	}
 
-	// a game with Starting Round has the room's round after the game's settings of Zombies, which set the game's own
+	// A game with Starting Round has the room's round in a dvar, which the server's script makes the game's own
+	// setting as its first function runs, ahead of the level's scripts. The config sets no setting of the game
+	// itself: the game execs its own settings again after the config, which would undo it.
 	late := newGame()
 	late.t7().mods = []string{"startround=20"}
 	if _, _, _, err := late.engine.prepare(context.Background(), late); err != nil {
@@ -177,9 +179,13 @@ func TestT7Prepare(t *testing.T) {
 	}
 	defer late.t7().leave()
 	cfg, _ = os.ReadFile(filepath.Join(late.home, "zone", "lobby.cfg"))
-	if !strings.Contains(string(cfg), `exec "gamedata/gamesettings/zm/gamesettings_zclassic.cfg"`+
-		"\ngametype_setting startRound 20\n") {
+	if !strings.Contains(string(cfg), `set zombies_mod_startround "20"`+"\n") ||
+		strings.Contains(string(cfg), "gametype_setting") {
 		t.Errorf("the config of a game with Starting Round:\n%s", cfg)
+	}
+	first := t7Script[strings.Index(t7Script, "function __init__()"):strings.Index(t7Script, "function init()")]
+	if !strings.Contains(first, `SetGametypeSetting("startRound", GetDvarInt("zombies_mod_startround"));`) {
+		t.Errorf("the script's first function doesn't set the game's round:\n%s", first)
 	}
 
 	bad := newGame()

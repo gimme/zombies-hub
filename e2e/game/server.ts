@@ -123,6 +123,11 @@ export interface ServerOptions {
    * game files have Black Ops III, every server keeps its copy of BOIII the same way, in <container>-boiii.
    */
   t6?: boolean;
+  /**
+   * For Black Ops III games: on Windows the games' homes are a volume, <container>-homes, as for Black Ops II's. A
+   * game's home is links to the game files, which a Windows folder does not hold.
+   */
+  t7?: boolean;
 }
 
 /** A row of a room's game's status: a player, with their address (127.1.x.y:port), points and ping. */
@@ -186,11 +191,12 @@ export class Server {
     // BOIII: the volume stays for the next run, so that it is fetched once.
     const t6: string[] = [];
     const kept: string[] = [];
+    const homes = (options.t6 || options.t7) && process.platform === 'win32' ? ['/config/game'] : [];
+    t6.push(...homes.flatMap((path) => mount(`${name}-homes`, path)));
+    kept.push(...homes);
     if (options.t6) {
-      const homes = process.platform === 'win32' ? ['/config/game'] : [];
-      t6.push(...mount(`${name}-plutonium`, '/plutonium'), '-e', 'ZOMBIES_PLUTONIUM_DIR=/plutonium',
-        ...homes.flatMap((path) => mount(`${name}-homes`, path)));
-      kept.push('/plutonium', ...homes);
+      t6.push(...mount(`${name}-plutonium`, '/plutonium'), '-e', 'ZOMBIES_PLUTONIUM_DIR=/plutonium');
+      kept.push('/plutonium');
     }
     if (process.env.ZOMBIES_TEST_T7) {
       t6.push(...mount(`${name}-boiii`, '/boiii'), '-e', 'ZOMBIES_BOIII_DIR=/boiii');

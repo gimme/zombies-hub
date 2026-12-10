@@ -330,7 +330,7 @@ type t7Game struct {
 	server  string      // the folder of Steam's dedicated server (t7Server)
 	mapName string      // one of t7MapList
 	size    int         // the most players it takes (com_maxclients)
-	mods    []string    // the mods it has, as its room has them (room.mods), for the game's settings (t7Prepare)
+	mods    []string    // the mods it has, as its room has them (room.mods), for the game's config (t7Prepare)
 	// password is the password a client joins it with (g_password), and rcon its remote console's, which only the
 	// server has.
 	password, rcon string
@@ -410,10 +410,17 @@ func (t *t7Game) quit(g *game) bool {
 //	zombies_lobby: exit                             the game's end has played out
 //
 // The level's scripts keep each of these numbers on the player (scripts/zm/_zm.gsc and its neighbours, as the game's
-// mod tools have them). The script has none of the rooms' mods. Starting Round, the one mod of a T7 room (mods.go), is
-// not the script's: the round is the game's own setting, which the game's config sets (t7Prepare), and the level
-// starts on it (_zm.gsc: init_levelvars, which also gives each player 500 points for each round of it). The script
-// only reports the round that the game's setting has, when it is past round 1, for the game's log:
+// mod tools have them).
+//
+// Starting Round is the one mod of a T7 room (mods.go). The round is the game's own setting (startRound), and the
+// level starts on it (_zm.gsc: init_levelvars, which also gives each player 500 points for each round of it). The
+// game's config can't set it: the game execs its settings of Zombies again as it makes its lobby, and once more as it
+// sets the game up, each time after the config, and they put the round back to 1. So the script sets it, from a dvar
+// that the config has (t7Prepare: zombies_mod_startround), which nothing else writes. It does as the script loads,
+// before the level's own scripts start: the game runs a system's first function ahead of the level's main
+// (scripts/shared/callbacks_shared.gsc: CodeCallback_PreInitialization), which is where init_levelvars reads the
+// setting. The game's own scripts set settings the same way (scripts/cp/_load.gsc: SetGametypeSetting). The script
+// then reports the round that the level is on as it starts, when that is past round 1, for the game's log:
 //
 //	zombies_lobby: mod startround 20
 //
@@ -470,6 +477,10 @@ REGISTER_SYSTEM("zombies_lobby", &__init__, undefined)
 
 function __init__()
 {
+	// Starting Round: the game's own setting of the round, before the level reads it
+	if (GetDvarInt("zombies_mod_startround") > 1)
+		SetGametypeSetting("startRound", GetDvarInt("zombies_mod_startround"));
+
 	callback::on_start_gametype(&init);
 }
 
@@ -477,8 +488,8 @@ function init()
 {
 	println("zombies_lobby: level");
 
-	if (GetGametypeSetting("startRound") > 1)
-		println("zombies_lobby: mod startround " + GetGametypeSetting("startRound"));
+	if (isdefined(level.round_number) && level.round_number > 1)
+		println("zombies_lobby: mod startround " + level.round_number);
 
 	level thread rounds();
 	level thread gums();
@@ -844,9 +855,10 @@ var t7Home = []string{"BlackOps3_UnrankedDedicatedServer.exe", "steam_api64.dll"
 // game sets live_useLPC as it starts, whatever its command line says, so only the config can.
 //
 // The config execs the game's settings of Zombies, as the configs of BOIII's servers do
-// (https://github.com/Dss0/t7-server-config). Those set the round a game starts on to 1 (gametype_setting startRound).
-// A game with Starting Round (mods.go) has the room's round after them, as the game's own setting of it, which the
-// level reads as it starts.
+// (https://github.com/Dss0/t7-server-config). Those set the round a game starts on to 1 (gametype_setting startRound),
+// and the game execs them twice more by itself after the config, so a setting that the config changed is the game's
+// own again by the time a map loads. A game with Starting Round (mods.go) has the room's round in a dvar instead,
+// which stays, and the server's script makes it the game's setting as the level starts (t7Script).
 func (g *game) t7Prepare(ctx context.Context) error {
 	t := g.t7()
 	if !t.fetch && !slices.ContainsFunc(t7MapList, func(m mapEntry) bool { return m.name == t.mapName }) {
@@ -919,7 +931,7 @@ exec "gamedata/configs/common/default_xboxlive.cfg"
 exec "gamedata/gamesettings/zm/gamesettings_zclassic.cfg"
 `, g.name, g.name, t.size, t.password, t.rcon)
 	if round := startRound(t.mods); round > 1 {
-		cfg += fmt.Sprintf("gametype_setting startRound %d\n", round)
+		cfg += fmt.Sprintf("set zombies_mod_startround \"%d\"\n", round)
 	}
 	if !t.fetch {
 		cfg += fmt.Sprintf("set live_useLPC 0\nset sv_skip_lobby 1\nset sv_maprotation \"gametype zclassic map %s\"\n",

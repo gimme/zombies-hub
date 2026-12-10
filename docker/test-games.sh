@@ -2,16 +2,18 @@
 # docker/test-games.sh - run the game tests (e2e/game/): real games against the server image, with the game files,
 # played in this PC's Chrome on its GPU.
 #
-#   docker/test-games.sh [--map <map>] [--jobs <n>] [smoke|engine|long|bo2|<test>...] [-- <playwright test flags>]
+#   docker/test-games.sh [--map <map>] [--jobs <n>] [smoke|engine|long|bo2|bo3|<test>...] [-- <playwright test flags>]
 #   docker/test-games.sh --stop
 #
-# smoke, engine, long and bo2 are the groups (e2e/game.config.ts), and a test is named by its file: coop for
+# smoke, engine, long, bo2 and bo3 are the groups (e2e/game.config.ts), and a test is named by its file: coop for
 # e2e/game/smoke/coop.spec.ts. With none named, smoke and engine run. --map is the map of the rooms' games, and the one
 # a player plays alone (default zombie_theater). --jobs is how many tests run at once (default 4), each with a server
 # of its own: on 8 cores, four keep them busy, and six at a time overload them. A run of long, or of bigsquad, runs
 # one test at a time: bigsquad's six browsers need the machine to themselves (ZOMBIES_TEST_PLAYERS: 5 to 8 of them).
 # So does a run of bo2, or of one of its tests: Black Ops II's players draw on the CPU (docker/t6-player.sh), two to
 # three cores each. bo2's tests need Black Ops II's game files too (ZOMBIES_T6), and are skipped without them.
+# bo3's tests need Black Ops III's game files and Steam's dedicated server of it (ZOMBIES_T7, ZOMBIES_T7_SERVER), and
+# are skipped without them. They have no player of that game: a room's game starts, and no one joins it.
 #
 # It builds the server image as zombies-hub:test, the Windows player's image (docker/Dockerfile: windows-player) and the
 # Black Ops II player's (t6-player), and runs the tests with Playwright on this machine, which needs Node, npm ci in
@@ -95,7 +97,7 @@ while [ $# -gt 0 ]; do
         --map) map=${2:?--map takes a map}; shift 2 ;;
         --jobs) jobs=${2:?--jobs takes how many tests run at once}; shift 2 ;;
         --) shift; break ;;
-        smoke|engine|long|bo2) named+=(--project "$1"); [ "$1" != long ] && [ "$1" != bo2 ] || jobs=1; shift ;;
+        smoke|engine|long|bo2|bo3) named+=(--project "$1"); [ "$1" != long ] && [ "$1" != bo2 ] || jobs=1; shift ;;
         *) spec=$(cd "$root/e2e" && ls game/*/"$1".spec.ts 2>/dev/null) || {
                all=$(cd "$root/e2e/game" && ls */*.spec.ts | sed 's|.*/||; s|\.spec\.ts$||' | tr '\n' ' ')
                echo "test-games: no test $1 (they are $all)" >&2

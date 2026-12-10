@@ -12,7 +12,8 @@ import (
 // off. A mod is for the games of some titles (Titles). In a Black Ops game it is a dvar on the engine's command line
 // (dvar, modArgs), and the engine implements it. In a Black Ops II game it is a dvar in the game's config, and the
 // server's script implements it (t6.go: t6ModDvar, t6Script). Starting Round is the game's own there and in Black Ops
-// III, and the game's settings have it (t6Prepare, t7Prepare). It is the one mod of a Black Ops III game.
+// III: a Black Ops II game's settings have it (t6Prepare), and in a Black Ops III game the server's script sets it,
+// from a dvar in the game's config (t7Prepare, t7Script). It is the one mod of a Black Ops III game.
 type mod struct {
 	ID      string      `json:"id"`
 	Name    string      `json:"name"`
