@@ -1170,8 +1170,9 @@ func TestRoomsPlaceHostFirst(t *testing.T) {
 	do(l, dee.Token, "join", "room", code)
 	startGame(t, l, dee.Token, cee.Token, bob.Token)
 	cfg := filepath.Join(l.t5().newGame("", "", 0, 0, nil).home, "main", "lobby.cfg")
-	waitFor(t, "the game's lobby.cfg", func() bool { _, err := os.Stat(cfg); return err == nil })
-	b, _ := os.ReadFile(cfg)
+	// the file is there a moment before what the server writes in it is
+	var b []byte
+	waitFor(t, "the game's lobby.cfg", func() bool { b, _ = os.ReadFile(cfg); return len(b) > 0 })
 	if want := "bo1_lobby_seat " + l.seatAddr(bob.Token) + " 0\n" +
 		"bo1_lobby_seat " + l.seatAddr(cee.Token) + " 1\n" +
 		"bo1_lobby_seat " + l.seatAddr(dee.Token) + " 2\n"; string(b) != want {
