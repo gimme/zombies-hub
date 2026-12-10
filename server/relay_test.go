@@ -349,7 +349,7 @@ func TestRelayLogsNetchanPacketsThatTakeMoreThanOneDatagram(t *testing.T) {
 	}
 	exchange(t, ctx, sess, randomPacket(maxDatagram))
 	exchange(t, ctx, sess, randomPacket(maxDatagram))
-	if !strings.Contains(logged.String(), ": warning: a netchan packet from the player was split into 2 datagrams (1100 bytes)") ||
+	if !strings.Contains(logged.String(), ": warning: a game packet from the player was split into 2 datagrams (1100 bytes)") ||
 		strings.Count(logged.String(), " was split into ") != 2 {
 		t.Fatalf("not once each way:\n%s", logged.String())
 	}
@@ -499,7 +499,7 @@ func TestRelayEndsQuietRoutes(t *testing.T) {
 	player := windowsPlayer(t, ts.target)
 	first, _ := udpExchange(t, player, getchallenge(key))
 	udpExchange(t, player, []byte("connection"))
-	if !strings.Contains(logged.String(), "relay: W (room "+ts.code+") joined over UDP, as "+first) {
+	if !strings.Contains(logged.String(), "relay: room "+ts.code+": W joined over UDP, as "+first) {
 		t.Fatalf("the player's joining is not logged:\n%s", logged.String())
 	}
 	if at := player.LocalAddr().String(); strings.Contains(logged.String(), at) {
@@ -538,7 +538,7 @@ func TestRelayEndsQuietRoutes(t *testing.T) {
 	if v := ts.lobby.viewOf(token); v.You.Windows {
 		t.Errorf("the player, whose route ended, is still on Windows: %+v", v.You)
 	}
-	if !strings.Contains(logged.String(), "relay: W (room "+ts.code+") left (nothing from them for 2s)") || ts.routes() != 0 {
+	if !strings.Contains(logged.String(), "relay: room "+ts.code+": W left (nothing from them for 2s)") || ts.routes() != 0 {
 		t.Fatalf("the player's leaving is not logged:\n%s", logged.String())
 	}
 	// back, at their seat's address: the game knows them again

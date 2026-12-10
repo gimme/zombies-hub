@@ -1345,7 +1345,7 @@ func TestRoomsWindowsPlayers(t *testing.T) {
 	// would be
 	startGame(t, l, ann.Token)
 	game, local, name, who, err := l.windowsSeat(win.Key)
-	if err != nil || local.String() != l.seatAddr(win.Token) || name != "Win" || who != "Win (room "+code+")" {
+	if err != nil || local.String() != l.seatAddr(win.Token) || name != "Win" || who != "room "+code+": Win" {
 		t.Fatalf("Win's seat: %v, %v, %q, %q, %v", game, local, name, who, err)
 	}
 	if sessionGame, sessionAt, _, _, err := l.session(win.Token); err != nil || sessionAt != local || sessionGame.Port != game.Port {

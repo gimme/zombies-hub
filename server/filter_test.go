@@ -40,7 +40,7 @@ func TestPlayerFilterPassesAsManyPacketsAsAClientSends(t *testing.T) {
 	var logged syncBuffer
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	f := newPlayerFilter("Ann (room KXQM)")
+	f := newPlayerFilter("room KXQM: Ann")
 	now := f.last
 	packet := []byte("hello")
 	passed := 0
@@ -66,9 +66,9 @@ func TestPlayerFilterPassesAsManyPacketsAsAClientSends(t *testing.T) {
 	if !f.pass(packet, later) {
 		t.Fatal("a packet after a dropped one: dropped")
 	}
-	if got := logged.String(); strings.Count(got, "relay: Ann (room KXQM): ") != 2 ||
-		!strings.Contains(got, ": warning: more than 2000 packets per second; the excess is dropped") ||
-		!strings.Contains(got, `: warning: dropped an invalid packet (10 bytes: "\xff\xff\xff\xffrcon x"); later ones are dropped`) {
+	if got := logged.String(); strings.Count(got, "relay: room KXQM: Ann: ") != 2 ||
+		!strings.Contains(got, ": warning: sent more than 2000 packets per second; the extra packets are dropped") ||
+		!strings.Contains(got, `: warning: dropped a packet that no game client sends (10 bytes: "\xff\xff\xff\xffrcon x"); further ones are`) {
 		t.Fatalf("not once each:\n%s", got)
 	}
 }
@@ -101,9 +101,9 @@ func TestRelayHandsGamesOnlyWhatClientsSend(t *testing.T) {
 	if _, got := udpExchange(t, win, voice); !bytes.Equal(got, voice) {
 		t.Errorf("the game got %q from Windows", got)
 	}
-	rcon := `: warning: dropped an invalid packet (22 bytes: "\xff\xff\xff\xffrcon secret status")`
-	if got := logged.String(); strings.Count(got, ": warning: dropped an invalid packet (") != 2 ||
-		!strings.Contains(got, "relay: A (room "+ts.code+")"+rcon) || !strings.Contains(got, "relay: WinA (room "+ts.code+")"+rcon) {
+	rcon := `: warning: dropped a packet that no game client sends (22 bytes: "\xff\xff\xff\xffrcon secret status")`
+	if got := logged.String(); strings.Count(got, ": warning: dropped a packet that no game client sends (") != 2 ||
+		!strings.Contains(got, "relay: room "+ts.code+": A"+rcon) || !strings.Contains(got, "relay: room "+ts.code+": WinA"+rcon) {
 		t.Fatalf("not once for each player:\n%s", got)
 	}
 }

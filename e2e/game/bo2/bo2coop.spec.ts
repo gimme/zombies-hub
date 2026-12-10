@@ -14,8 +14,8 @@ test("two players play a room's game of Black Ops II to game over", async ({ ser
   const [ann] = players;
   const room = await makeRoom(server, players, 'zm_standard_town');
   const { from } = await playGame(server, room, players, (rows) => rows.every((p) => !p.down));
-  const joined = server.all(new RegExp(`^relay: (Ann|Bob) \\(room ${room}\\) joined over UDP, as `), from);
-  expect(joined.map((l) => /^relay: (\w+) \(room/.exec(l)![1]), 'the players joined in the order of their places')
+  const joined = server.all(new RegExp(`^relay: room ${room}: (Ann|Bob) joined over UDP, as `), from);
+  expect(joined.map((l) => /^relay: room \w+: (\w+) joined/.exec(l)![1]), 'the players joined in the order of their places')
     .toEqual(['Ann', 'Bob']);
   await ann.shot('joined');
 

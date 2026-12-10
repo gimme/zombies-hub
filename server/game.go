@@ -498,7 +498,7 @@ func (g *game) waitForPort(ctx context.Context) bool {
 			return true
 		}
 		if !waiting {
-			g.logf("UDP port %d is in use; waiting", g.port)
+			g.logf("UDP port %d is in use; waiting until it is free", g.port)
 		}
 		select {
 		case <-ctx.Done():

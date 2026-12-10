@@ -324,13 +324,14 @@ func run() int {
 	// the copy is, which on Windows is a volume when the homes are not (docker/server.sh).
 	fetchT7Files := func() error {
 		if own := t7Boiii.own(); len(own) > 0 {
-			log.Printf("server: Black Ops III: publisher files (LPC) found with the game files (%s)", filepath.Dir(own[0]))
+			log.Printf("server: Black Ops III: the dedicated server's update files are already in the game files (%s); nothing to fetch",
+				filepath.Dir(own[0]))
 			return nil
 		}
 		if len(t7Boiii.fetched()) > 0 {
 			return nil
 		}
-		log.Printf("server: Black Ops III: fetching publisher files (LPC) into %s, one time", t7Boiii.lpc())
+		log.Printf("server: Black Ops III: fetching the dedicated server's update files into %s (one time)", t7Boiii.lpc())
 		g := newT7("fetch", "", filepath.Join(*boiiiDir, "fetch"), ports[len(ports)-1], 1, randomHex(8), nil)
 		g.kind = "fetch"
 		return t7Fetch(ctx, g)
@@ -536,7 +537,7 @@ func run() int {
 			if len(packs) > 1 {
 				each = fmt.Sprintf(" (%.1f GB shared by all maps, the rest per map)", float64(packs[""])/1e9)
 			}
-			log.Printf("files: %s download for launchers: %d files, %.1f GB%s, from %s",
+			log.Printf("files: launchers can download %s from this server: %d files, %.1f GB%s (source: %s)",
 				s.label, len(list.Files.Files), float64(list.Bytes)/1e9, each, s.dir)
 			l.mu.Lock()
 			l.change()
@@ -568,7 +569,7 @@ func run() int {
 	log.Printf("server: listening on port %d (UDP: games; TCP: web page and game files, http://<host>:%d/); certificate sha-256 %s",
 		*port, *port, hash)
 	if *publicPort != *port {
-		log.Printf("server: public UDP port for browsers: %d", *publicPort)
+		log.Printf("server: browsers connect to UDP port %d", *publicPort)
 	}
 	log.Printf("server: max %d players per room, max %d games at once; maps: %s", l.roomSize, len(l.gamePorts),
 		strings.Join(l.maps(), ", "))
@@ -580,10 +581,10 @@ func run() int {
 		if *dev {
 			takes += ", or a dev build"
 		}
-		log.Printf("server: Black Ops II: Plutonium in %s; launcher %s", *plutoniumDir, takes)
+		log.Printf("server: Black Ops II runs on Plutonium (%s); players need launcher %s", *plutoniumDir, takes)
 	}
 	if len(t7Maps) > 0 {
-		log.Printf("server: Black Ops III: BOIII in %s; launcher version %d or later", *boiiiDir,
+		log.Printf("server: Black Ops III runs on BOIII (%s); players need launcher version %d or later", *boiiiDir,
 			launcherapi.MinVersionOf(t7))
 	}
 	if len(t6Maps) > 0 || len(t7Maps) > 0 {

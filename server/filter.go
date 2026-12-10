@@ -122,14 +122,14 @@ func (f *playerFilter) pass(packet []byte, now time.Time) bool {
 	switch {
 	case f.pc && !pcClientSends(packet) || !f.pc && !clientSends(packet):
 		if !f.odd {
-			log.Printf("relay: %s: warning: dropped an invalid packet (%d bytes: %.32q); later ones are dropped without a line",
+			log.Printf("relay: %s: warning: dropped a packet that no game client sends (%d bytes: %.32q); further ones are dropped without being logged",
 				f.who, len(packet), packet)
 			f.odd = true
 		}
 		return false
 	case f.allowance < 1:
 		if !f.fast {
-			log.Printf("relay: %s: warning: more than %d packets per second; the excess is dropped",
+			log.Printf("relay: %s: warning: sent more than %d packets per second; the extra packets are dropped",
 				f.who, playerRate)
 			f.fast = true
 		}

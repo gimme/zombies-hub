@@ -50,7 +50,7 @@ case ${1:-} in
     -h | -help | --help | probe | list-files | console | game-files) ;;
     *)
         $as_server zombies-server -t7-fetch "$@" ||
-            echo "entrypoint: Black Ops III is unavailable until the publisher files (LPC) are fetched" >&2
+            echo "entrypoint: Black Ops III is unavailable until the dedicated server's update files are fetched" >&2
         ;;
 esac
 if ! err=$(nft -f - 2>&1 <<EOF

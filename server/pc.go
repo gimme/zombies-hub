@@ -254,7 +254,7 @@ func (rg *roomGame) pcWhose(code string, at *seat, name string) *seat {
 		return at
 	}
 	whose := rg.seats[j]
-	log.Printf("server: room %s: the game at %s is %s's (matched by name), not %s's; both share an address",
+	log.Printf("server: room %s: the game connected at %s plays as %s, so it is theirs and not %s's (both connect from one address)",
 		code, at.local, whose.player.name, at.player.name)
 	at.local, whose.local = whose.local, at.local
 	at.in, whose.in = whose.in, at.in
@@ -476,8 +476,8 @@ func (l *lobby) pcSeat(ip netip.Addr, verb string) (game, local *net.UDPAddr, na
 				clear(l.t6().knocked)
 			}
 			l.t6().knocked[ip] = time.Now()
-			log.Printf("server: warning: unexpected join request (%.16q): no player of room %s has a page open at that "+
-				"address, or each of them already has a game connected", verb, running)
+			log.Printf("server: warning: a game tried to join room %s's game (it sent %.16q), but no player of that room has "+
+				"a page open at its address, or each of them already has a game connected", running, verb)
 		}
 		return nil, nil, "", "", false
 	}
@@ -485,7 +485,7 @@ func (l *lobby) pcSeat(ip netip.Addr, verb string) (game, local *net.UDPAddr, na
 		best.knocked = time.Now()
 	}
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: room.game.port}, best.local, best.player.name,
-		fmt.Sprintf("%s (room %s)", best.player.name, room.code), true
+		fmt.Sprintf("room %s: %s", room.code, best.player.name), true
 }
 
 // pcWaits reports whether p's launcher is to wait before it has p's game join their room's PC game (launcherPlay).
@@ -517,7 +517,7 @@ func (l *lobby) pcWaits(p *player) (waits bool, whose string) {
 				since = rg.up
 			}
 			if rg.up.IsZero() || time.Since(since) < l.pcWay {
-				return true, fmt.Sprintf("%s (room %s)", s.player.name, r.code)
+				return true, fmt.Sprintf("room %s: %s", r.code, s.player.name)
 			}
 		}
 	}
@@ -551,13 +551,13 @@ func (l *lobby) pcTurn(local *net.UDPAddr, name string) (turn bool, who string) 
 			continue
 		}
 		if rg.started || rg.ending != "" {
-			return true, fmt.Sprintf("%s (room %s)", rg.seats[i].player.name, r.code)
+			return true, fmt.Sprintf("room %s: %s", r.code, rg.seats[i].player.name)
 		}
 		whose := rg.pcWhose(r.code, rg.seats[i], name)
 		if whose != rg.seats[i] {
 			l.change() // the two seats' players are in the game or out of it as each other were
 		}
-		who = fmt.Sprintf("%s (room %s)", whose.player.name, r.code)
+		who = fmt.Sprintf("room %s: %s", r.code, whose.player.name)
 		if whose.left || whose.slot >= 0 {
 			return true, who // the relay lets a player who left in no more, and the game has this client already
 		}

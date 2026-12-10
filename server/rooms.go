@@ -2256,7 +2256,7 @@ func (l *lobby) setHand(p *player, on bool) {
 		return
 	}
 	p.byHand = on
-	log.Printf("server: %s joins PC games %s", p.asked, map[bool]string{true: "manually", false: "with the launcher"}[on])
+	log.Printf("server: %s joins PC games %s", p.asked, map[bool]string{true: "manually (without the launcher)", false: "with the launcher"}[on])
 	l.change()
 }
 
@@ -2327,7 +2327,7 @@ func (l *lobby) session(token string) (game, local *net.UDPAddr, name, who strin
 		return nil, nil, "", "", errors.New("no game of theirs runs") // no game that a page plays
 	}
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: p.room.game.port}, s.local, p.name,
-		fmt.Sprintf("%s (room %s)", p.name, p.room.code), nil
+		fmt.Sprintf("room %s: %s", p.room.code, p.name), nil
 }
 
 // waiting is the error that explains why a Windows player's client has to wait and can't join yet: their room's game
@@ -2375,7 +2375,7 @@ func (l *lobby) windowsSeat(key string) (game, local *net.UDPAddr, name, who str
 		return nil, nil, "", "", fmt.Errorf("Your character in room %s's game is gone. You can join the next one.", r.code)
 	}
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: r.game.port}, s.local, p.name,
-		fmt.Sprintf("%s (room %s)", p.name, r.code), nil
+		fmt.Sprintf("room %s: %s", r.code, p.name), nil
 }
 
 // knowsKey reports whether key is a player's key (windowsSeat). A getchallenge with such a key comes from a T5 client

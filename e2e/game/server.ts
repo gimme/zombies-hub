@@ -303,7 +303,7 @@ export class Server {
 
   /** The address of the player's seat in the room's game (127.1.x.y), as the relay's log says. */
   seatOf(room: string, player: string): string | undefined {
-    const joined = this.all(new RegExp(`^relay: ${quote(player)} \\(room ${room}\\) joined( over UDP)?, as ` +
+    const joined = this.all(new RegExp(`^relay: room ${room}: ${quote(player)} joined( over UDP)?, as ` +
       '(127\\.1\\.[0-9.]+):28960$')).at(-1);
     return joined && /, as (127\.1\.[0-9.]+):28960$/.exec(joined)![1];
   }
@@ -428,7 +428,7 @@ export class Server {
     }
     const split = this.find(/ was split into [0-9]+ datagrams \(/);
     if (split) problems.push(split);
-    const dropped = this.find(/^relay: .*: warning: (dropped an invalid packet|more than [0-9]+ packets per second)/);
+    const dropped = this.find(/^relay: .*: warning: (dropped a packet that no game client sends|sent more than [0-9]+ packets per second)/);
     if (dropped) problems.push(dropped);
     const asserts = [...new Set(this.all(/BO1_HEADLESS ASSERT: /))];
     if (asserts.length) problems.push(`${asserts.length} failed asserts in the games: ` +

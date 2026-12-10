@@ -168,7 +168,7 @@ func (l *lobby) discordCallback(w http.ResponseWriter, req *http.Request) {
 	case state == "" || subtle.ConstantTimeCompare([]byte(state), []byte(q.Get("state"))) != 1:
 		// This is not the sign-in that this browser started. It is another browser's, an old one, or one through another
 		// host name.
-		log.Printf("server: Discord sign-in rejected: state mismatch")
+		log.Printf("server: Discord sign-in rejected: it does not match a sign-in started in this browser")
 		back("failed")
 		return
 	case q.Get("error") == "access_denied":
