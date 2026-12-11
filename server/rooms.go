@@ -41,9 +41,9 @@ const defaultRoomSize = 4
 // the server gave the player, in the path of its WebTransport session (/play/<token>).
 //
 // A room can be private. A private room is listed without its code, and can be joined only with its code or with a
-// link that has the code (/?room=<code>). A new room is listed at once, but as private until it is privateFor old, so
-// that its maker can make it private before anyone sees its code. The code works from the start. The player who made
-// a room is its host, and the host picks the game (its title: title.go) and the map, a map of that game. The others
+// link that has the code (/?room=<code>). A new room is listed at once, and anyone may join it from the list, but
+// the list shows its code only once it is newFor old, so that its maker can make it private before the code is on
+// anyone's list. The player who made a room is its host, and the host picks the game (its title: title.go) and the map, a map of that game. The others
 // may suggest a map of the room's game to the host (setMark). When the host leaves, the member who joined next becomes
 // the host. A room takes room.size players, four unless its host sets another size. The size is at least the number
 // of players a game needs (-min-players) and at most the number the server's rooms may hold (-max-players), or 8 on a
@@ -154,7 +154,7 @@ type lobby struct {
 	pcWay       time.Duration // how long a T6 player's game is waited for by another room's at its address (pcWaits)
 	sweepEvery  time.Duration // how often sweep checks for players who are gone and games to end
 	countdown   time.Duration // how long a room's game waits to start once everyone in the room is ready
-	privateFor  time.Duration // how long a new room is listed as private, so that its maker can make it private
+	newFor      time.Duration // how long a room is new: the list of rooms doesn't show a new room's code (roomItem)
 	titles      []title       // the titles the server hosts (title.go); a map it doesn't list gets the first
 	files       *fileLists    // the lists of the files each map reads (files.go)
 	relay       *relay        // the relay, which gives the seats their addresses
@@ -319,7 +319,7 @@ type room struct {
 	private bool
 	size    int       // players it takes: newRoomSize until its host sets it (setRoom), never fewer than it has
 	mods    []string  // the IDs of the mods its games have; a mod with options is "id=value" (mods.go: modsNamed)
-	made    time.Time // when it was made; it is listed as private until it is privateFor old
+	made    time.Time // when it was made; the list of rooms shows its code once it is newFor old
 	note    string    // how its last game ended, shown to its players, unless the game ended at game over
 	// password is what its T6 games require from the players' games that join them (t6.go). Only the room's players
 	// are shown it. It belongs to the room and not to one game, so that the line that joins the room's game by hand
@@ -588,7 +588,7 @@ func newLobby(ctx context.Context) *lobby {
 		titles: []title{&t5Title{}, &t6Title{knocked: map[netip.Addr]time.Time{}}, &t7Title{}},
 		busy:   map[int]bool{}, changed: make(chan struct{}), roomSize: 4, minPlayers: 2,
 		loadTimeout: 5 * time.Minute, joinWait: 30 * time.Second, pcWay: time.Minute,
-		sweepEvery: time.Second, countdown: 4 * time.Second, privateFor: 3 * time.Second}
+		sweepEvery: time.Second, countdown: 4 * time.Second, newFor: 3 * time.Second}
 }
 
 // change wakes the event streams. The caller holds l.mu.
@@ -839,11 +839,13 @@ type youView struct {
 	LauncherNone   bool     `json:"launcherNone,omitempty"`
 }
 
-// roomItem is a room in the list. A room that is private, or less than privateFor old, is listed as private and
-// without its code, unless it is the player's own room.
+// roomItem is a room in the list. A room that is private is listed as private and without its code, unless it is the
+// player's own room. One that is not private and less than newFor old is listed as new: the page joins it by its
+// code as it does any other, and does not show the code.
 type roomItem struct {
 	Code    string   `json:"code,omitempty"`
 	Private bool     `json:"private,omitempty"`
+	New     bool     `json:"new,omitempty"`
 	Map     string   `json:"map"`
 	Of      string   `json:"of"`             // the title of its map, as roomView has it
 	Mods    []string `json:"mods,omitempty"` // the mods its games have (room.mods)
@@ -1014,8 +1016,10 @@ func (l *lobby) view(p *player) view {
 	for _, r := range slices.SortedFunc(maps.Values(l.rooms), byCode) {
 		item := roomItem{Code: r.code, Map: r.mapName, Of: l.title(r.mapName).id(), Mods: r.mods,
 			Host: r.members[0].asked, Players: len(r.members), Size: r.size, State: r.state()}
-		if r != p.room && (r.private || time.Since(r.made) < l.privateFor) {
+		if r != p.room && r.private {
 			item.Code, item.Private = "", true
+		} else if r != p.room {
+			item.New = time.Since(r.made) < l.newFor
 		}
 		v.Rooms = append(v.Rooms, item)
 	}
@@ -1344,8 +1348,8 @@ func (l *lobby) create(p *player, of, mapName string, private bool) error {
 	l.rooms[r.code] = r
 	p.room = r
 	log.Printf("server: %s made room %s (%s%s)", p.name, r.code, r.mapName, map[bool]string{true: ", private"}[private])
-	// After privateFor, the list shows the room's code, unless the room was made private or is gone by then.
-	time.AfterFunc(l.privateFor, func() {
+	// After newFor, the list shows the room's code, unless the room was made private or is gone by then.
+	time.AfterFunc(l.newFor, func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if l.rooms[r.code] == r && !r.private {

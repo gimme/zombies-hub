@@ -150,6 +150,8 @@ export interface You {
 export interface RoomItem {
   code?: string;
   private?: boolean;
+  /** It was just made: its code joins it, and is not shown yet. */
+  new?: boolean;
   map: string;
   /** The title of its map, as Room has it. */
   of: string;

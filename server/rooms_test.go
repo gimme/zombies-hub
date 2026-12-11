@@ -34,7 +34,7 @@ func testLobby(t *testing.T) *lobby {
 	l.gamePorts = []int{freePort(t)}
 	l.sweepEvery = 50 * time.Millisecond
 	l.countdown = 50 * time.Millisecond
-	l.privateFor = 0 // a public room is listed with its code as soon as it is made (TestNewRoomsListedPrivate)
+	l.newFor = 0     // the list shows a room's code as soon as the room is made (TestNewRoomsListedWithoutCode)
 	l.minPlayers = 1 // most tests have a room of one (TestRoomsNeedTwoPlayers)
 	root := t.TempDir()
 	t.Setenv("FAKE_BO1_GAME", "answer")
@@ -560,26 +560,43 @@ func TestNewRoomSize(t *testing.T) {
 	}
 }
 
-// A new room is listed at once, but as private for a while, without its code, for its maker to make it private before
-// anyone sees its code; the pages hear of it once its code is listed. Its code joins it all along.
-func TestNewRoomsListedPrivate(t *testing.T) {
+// A new room is listed at once, and joined from the list, but as new for a while: a page does not show the code of a
+// new room, for its maker to make it private before the code is on anyone's list. The pages hear of it once it is no
+// longer new. One made private is listed as private, without its code, and its players' own list has their room's
+// code all along.
+func TestNewRoomsListedWithoutCode(t *testing.T) {
 	l := testLobby(t)
-	l.privateFor = 200 * time.Millisecond
+	l.newFor = 200 * time.Millisecond
 	ann, bob, cy, dee := l.hello("", "Ann"), l.hello("", "Bob"), l.hello("", "Cy"), l.hello("", "Dee")
 	pagesOpen(l, ann.Token, bob.Token, cy.Token, dee.Token) // so that nothing else changes as they wait
+	isNew := func(rooms []roomItem) map[string]bool {
+		m := map[string]bool{}
+		for _, r := range rooms {
+			m[r.Host] = r.New
+		}
+		return m
+	}
 	made := time.Now()
 	do(l, ann.Token, "create")
 	do(l, bob.Token, "create")
-	do(l, bob.Token, "room", "private", "true") // public for a moment, whose code no one saw
 	code, bobs := l.viewOf(ann.Token).Room.Code, l.viewOf(bob.Token).Room.Code
-	if got := listed(l.viewOf(cy.Token).Rooms); !maps.Equal(got, map[string]string{"Ann": "private", "Bob": "private"}) {
-		t.Errorf("Cy sees rooms %v as soon as they are made, want both without their codes", got)
+	rooms := l.viewOf(cy.Token).Rooms
+	if got := listed(rooms); !maps.Equal(got, map[string]string{"Ann": code, "Bob": bobs}) {
+		t.Errorf("Cy sees rooms %v as soon as they are made, want both, to join", got)
 	}
-	if got := listed(l.viewOf(ann.Token).Rooms); !maps.Equal(got, map[string]string{"Ann": code, "Bob": "private"}) {
-		t.Errorf("Ann sees rooms %v, want her own with its code at once", got)
+	if got := isNew(rooms); !maps.Equal(got, map[string]bool{"Ann": true, "Bob": true}) && time.Since(made) < l.newFor {
+		t.Errorf("Cy's rooms are new: %v, as soon as they are made, want both", got)
+	}
+	do(l, bob.Token, "room", "private", "true") // public for a moment, with its code on no one's list
+	rooms = l.viewOf(ann.Token).Rooms
+	if got := listed(rooms); !maps.Equal(got, map[string]string{"Ann": code, "Bob": "private"}) {
+		t.Errorf("Ann sees rooms %v, want Bob's without its code: it is private", got)
+	}
+	if got := isNew(rooms); !maps.Equal(got, map[string]bool{"Ann": false, "Bob": false}) {
+		t.Errorf("Ann's rooms are new: %v, want neither: her own, whose code she has, and a private one", got)
 	}
 	if err := do(l, dee.Token, "join", "room", code); err != "" {
-		t.Errorf("joining a room listed as private by its code: %q", err)
+		t.Errorf("joining a new room: %q", err)
 	}
 	l.mu.Lock()
 	changed := l.changed
@@ -587,20 +604,23 @@ func TestNewRoomsListedPrivate(t *testing.T) {
 	select {
 	case <-changed:
 	case <-time.After(5 * time.Second):
-		t.Fatal("no change as Ann's room's code was listed")
+		t.Fatal("no change as Ann's room was no longer new")
 	}
-	rooms := l.viewOf(cy.Token).Rooms
-	if got := listed(rooms); time.Since(made) < l.privateFor ||
-		!maps.Equal(got, map[string]string{"Ann": code, "Bob": "private"}) {
-		t.Errorf("Cy sees rooms %v, %s after they were made: want Ann's with its code", got, time.Since(made))
+	rooms = l.viewOf(cy.Token).Rooms
+	if got := listed(rooms); !maps.Equal(got, map[string]string{"Ann": code, "Bob": "private"}) {
+		t.Errorf("Cy sees rooms %v, want Ann's with its code and Bob's without", got)
+	}
+	if got := isNew(rooms); time.Since(made) < l.newFor || !maps.Equal(got, map[string]bool{"Ann": false, "Bob": false}) {
+		t.Errorf("Cy's rooms are new: %v, %s after they were made, want neither", got, time.Since(made))
 	}
 	if i := slices.IndexFunc(rooms, func(r roomItem) bool { return r.Code == code }); i < 0 || rooms[i].Players != 2 {
 		t.Errorf("Ann's room in Cy's list: %+v, want 2 players", rooms)
 	}
 	// one made public later has its code listed at once
 	do(l, bob.Token, "room", "private", "false")
-	if got := listed(l.viewOf(cy.Token).Rooms); !maps.Equal(got, map[string]string{"Ann": code, "Bob": bobs}) {
-		t.Errorf("Cy sees rooms %v, want Bob's with its code too, now public", got)
+	rooms = l.viewOf(cy.Token).Rooms
+	if got := listed(rooms); !maps.Equal(got, map[string]string{"Ann": code, "Bob": bobs}) || isNew(rooms)["Bob"] {
+		t.Errorf("Cy sees rooms %v, new: %v, want Bob's with its code too, now public", got, isNew(rooms))
 	}
 }
 

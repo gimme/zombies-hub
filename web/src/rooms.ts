@@ -1,9 +1,10 @@
 // web/src/rooms.ts - the list of rooms, on the lobby's front.
 //
-// A room takes players while it has no game running and has a seat free. Its host sets how many seats it has. A room
-// that is private to the player comes without its code (server/rooms.go: roomItem), and is joined by its code alone:
-// a private room, or one that was just made. On a server that hosts two games, a room's line says its game first. A
-// room's map has its mode after its name, where the map has one: Town is a map of Survival and one of Grief.
+// A room takes players while it has no game running and has a seat free. Its host sets how many seats it has. A
+// private room comes without its code (server/rooms.go: roomItem), and is joined by its code alone. A room that was
+// just made is joined like any other, but its line does not show its code yet: its maker may be making it private.
+// On a server that hosts two games, a room's line says its game first. A room's map has its mode after its name,
+// where the map has one: Town is a map of Survival and one of Grief.
 import type { View } from './api';
 import { $, el } from './dom';
 import { act, offline } from './lobby';
@@ -22,7 +23,7 @@ export function showRooms(v: View): void {
     text.append(el('div', 'title', mapLabel(map)));
     const game = v.titles.length > 1 ? titleName(v.titles, r.of) : '';
     const sub = el('div', 'sub', (game ? game + ' · ' : '') + r.host + '\'s room');
-    if (!r.private) sub.append(' · ', el('span', 'mono', r.code));
+    if (!r.private && !r.new) sub.append(' · ', el('span', 'mono', r.code));
     // The room's games have mods. The tag says so before a player joins, and its tooltip names them.
     if (r.mods && r.mods.length) {
       const tag = el('span', 'tag');
