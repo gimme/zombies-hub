@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -589,5 +590,80 @@ func TestT7OwnFetchedFiles(t *testing.T) {
 	writeTestFile(t, own)
 	if got := c.fetched(); len(got) != 1 || got[0] != own {
 		t.Errorf("with the game files' own: %v, want %s", got, own)
+	}
+}
+
+// A T7 room is open again from its game's game over, as a T6 room is (TestT6RoomIsOpenFromGameOver), by the lines of
+// the server's script in a T7 game: the room has the game's report and no game, the game that is over is its last,
+// and once both players are ready, their launchers are told to have their games leave it, and it quits.
+func TestT7RoomIsOpenFromGameOver(t *testing.T) {
+	was := pcLeave
+	pcLeave = 100 * time.Millisecond
+	t.Cleanup(func() { pcLeave = was })
+	l := newLobby(context.Background())
+	l.relay = newRelay(l, &certificates{})
+	l.maps = func() []string { return []string{"zm_factory"} }
+	l.countdown = 10 * time.Millisecond
+	ann := &player{id: "aaaa0001", name: "Ann", asked: "Ann", streams: 1}
+	bob := &player{id: "bbbb0002", name: "Bob", asked: "Bob", streams: 1}
+	seatOf := func(p *player, slot int) *seat {
+		return &seat{player: p, local: &net.UDPAddr{IP: net.IPv4(127, 1, 0, byte(slot+1)), Port: 28960}, in: true, slot: slot}
+	}
+	r := &room{code: "ROOM", mapName: "zm_factory", members: []*player{ann, bob}, size: 4}
+	ann.room, bob.room = r, r
+	quit := make(chan struct{})
+	rg := &roomGame{g: &game{engine: &t7Game{}}, seats: []*seat{seatOf(ann, 0), seatOf(bob, 1)}, started: true,
+		round1: time.Now().Add(-90 * time.Second), began: time.Now().Add(-2 * time.Minute),
+		cancel: sync.OnceFunc(func() { close(quit) })}
+	r.game = rg
+	l.mu.Lock()
+	l.rooms[r.code] = r
+	l.mu.Unlock()
+	for _, line := range []string{"stats 0 4350 1200 31 12 1 0 2 0", "stats 1 2100 300 14 3 2 1 0 0", "over 12"} {
+		l.pcSaid(r, rg, "zombies_lobby: "+line)
+	}
+	l.mu.Lock()
+	v := l.view(ann)
+	if v.Room.State != "open" || r.game != nil || r.last != rg || v.Room.Members[0].InGame || v.You.Ready || v.Full {
+		t.Errorf("the room at game over: %s, in game %v, ready %v, full %v; its game %v, its last %v", v.Room.State,
+			v.Room.Members[0].InGame, v.You.Ready, v.Full, r.game != nil, r.last == rg)
+	}
+	if res := v.Room.Result; res == nil || res.Round != 12 || len(res.Players) != 2 || res.Players[0].Name != "Ann" {
+		t.Errorf("the room's report at game over: %+v", res)
+	}
+	if play := l.launcherPlay(ann); play.Leave || play.InGame || play.Game != nil {
+		t.Errorf("to Ann's launcher, as the game's end plays: %+v", play)
+	}
+	// Ann is ready, and Bob watches the end: the game plays on
+	if err := l.setReady(ann, true); err != nil {
+		t.Fatal(err)
+	}
+	if rg.quits || !r.startsAt.IsZero() {
+		t.Errorf("Ann alone ready: the game that is over quits %v, and a countdown runs %v", rg.quits, !r.startsAt.IsZero())
+	}
+	// Bob is ready too: the launchers have the games leave, and the game quits
+	if err := l.setReady(bob, true); err != nil {
+		t.Fatal(err)
+	}
+	if play := l.launcherPlay(bob); !rg.leaving || !play.Leave || play.Game != nil || r.startsAt.IsZero() {
+		t.Errorf("everyone ready: the game leaving %v, the countdown running %v, and to Bob's launcher %+v", rg.leaving,
+			!r.startsAt.IsZero(), play)
+	}
+	l.mu.Unlock()
+	select {
+	case <-quit:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the game that is over did not quit, everyone being ready for the next")
+	}
+	// the next game waits for it to have quit, past the countdown, which a player who is no longer ready calls off
+	time.Sleep(5 * l.countdown)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if r.game != nil || r.last != rg || r.startsAt.IsZero() || r.note != "" {
+		t.Errorf("the room, its last game yet to have quit: a game %v, the last %v, the countdown %v, note %q", r.game != nil,
+			r.last == rg, !r.startsAt.IsZero(), r.note)
+	}
+	if err := l.setReady(ann, false); err != nil || !r.startsAt.IsZero() {
+		t.Errorf("Ann no longer ready: %v, and the countdown runs %v", err, !r.startsAt.IsZero())
 	}
 }

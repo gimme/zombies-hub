@@ -669,8 +669,13 @@ func (l *lobby) launcherPlay(p *player) launcherapi.Play {
 	}
 	s := r.seatOf(p)
 	password, joins := pcJoins(r.game)
-	// The room's game quits in a moment, with p's game in it: the launcher has p's game leave it first (quit).
-	play.Leave = s != nil && r.game.leaving && s.in && !s.left && !p.byHand
+	// The room's game quits in a moment, with p's game in it: the launcher has p's game leave it first (quit). So it
+	// does for the room's last game, which is over and has played its end, or is cut short for the next (room.last).
+	leaves := func(rg *roomGame) bool {
+		s := rg.seatOf(p)
+		return s != nil && rg.leaving && s.in && !s.left && !p.byHand
+	}
+	play.Leave = leaves(r.game) || leaves(r.last)
 	if s == nil || !joins || s.left || r.game.ending != "" {
 		return play
 	}

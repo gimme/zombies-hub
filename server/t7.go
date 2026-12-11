@@ -165,9 +165,9 @@ func (*t7Title) done(_ *lobby, rg *roomGame) {
 
 // drop removes a player who left the room from the game, as from a T6 game: it kicks their client by its slot and
 // ends their route.
-func (*t7Title) drop(l *lobby, r *room, s *seat) {
+func (*t7Title) drop(l *lobby, rg *roomGame, s *seat) {
 	if s.slot >= 0 {
-		r.game.g.command("clientkick " + strconv.Itoa(s.slot))
+		rg.g.command("clientkick " + strconv.Itoa(s.slot))
 	}
 	l.relay.end(s.local)
 }

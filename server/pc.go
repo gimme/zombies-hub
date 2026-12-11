@@ -179,10 +179,14 @@ func (g *game) rconWatch(c rcon, done <-chan struct{}, silent chan<- time.Durati
 // client's slot. The game has begun once everyone with a seat is in, because the game waits for that many players
 // (zombies_minplayers). Its level starts round 1 some seconds after that, and the game's clock counts from the
 // level's report of it (roundBegins).
+//
+// A game that is over, and plays its end while its room is open again (room.last), is still read: the launchers of
+// the players whose games are in it have them leave before it quits (quit). Once none is in it, no one watches its
+// end, and it quits.
 func (l *lobby) pcStatus(r *room, rg *roomGame, clients []pcClient) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if r.game != rg {
+	if r.game != rg && r.last != rg {
 		return
 	}
 	changed := false
@@ -229,6 +233,10 @@ func (l *lobby) pcStatus(r *room, rg *roomGame, clients []pcClient) {
 	}
 	if joined {
 		l.relay.wakeUp() // the game has a client more: the next player's turn to join may have come (pcTurn)
+	}
+	if r.last == rg && in == 0 && !rg.quits {
+		log.Printf("server: room %s's last game stops before its end has played out: no one is in it", r.code)
+		l.quit(rg)
 	}
 	if changed {
 		l.checkGame(r)
@@ -277,9 +285,10 @@ func (rg *roomGame) pcWhose(code string, at *seat, name string) *seat {
 // of a player's pack, and each one they chew, in a T7 game (t7Gum).
 //
 // The game ends when the level ends: at game over, or 20 seconds after its last player left. At game over the room
-// gets the game's result, which the players' pages show while the players watch the game's end. A game of Grief or
-// Turned has a winner then (result), and its rounds are no records (keepRounds). Neither are the rounds and the easter
-// egg of a game that started past round 1 (room.records). Once the script
+// gets the game's result, and is open again (gameOver): the players' pages show the result, and the players can be
+// ready for the room's next game, while the game that is over plays its end for those who watch it (room.last). A
+// game of Grief or Turned has a winner then (result), and its rounds are no records (keepRounds). Neither are the
+// rounds and the easter egg of a game that started past round 1 (room.records). Once the script
 // reports that the end has played out, the server stops the game. That is a moment before the game would load the map
 // again for its players, who are to be back in their room instead. The game itself prints "map_rotate..." when it
 // rotates to its next map, which is the same map. That line ends the game too, for when the script did not report the
@@ -292,7 +301,7 @@ func (l *lobby) pcSaid(r *room, rg *roomGame, line string) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if r.game != rg {
+	if r.game != rg && r.last != rg {
 		return
 	}
 	verb, arg, _ := strings.Cut(said, " ")
@@ -350,9 +359,10 @@ func (l *lobby) pcSaid(r *room, rg *roomGame, line string) {
 		}
 		return
 	case ours && verb == "over" && rg.ending == "" && over == "Game over.":
-		// The players watch the game's end. The script reports when the end has played out ("exit"). If it doesn't, the
-		// server stops the game anyway after pcEndTakes. The script reports the round, and in Grief the team that won.
-		// Turned counts no rounds: its round is none.
+		// The players watch the game's end, or are ready for the room's next game, which stops this one (gameOver). The
+		// script reports when the end has played out ("exit"). If it doesn't, the server stops the game anyway after
+		// pcEndTakes. The script reports the round, and in Grief the team that won. Turned counts no rounds: its round
+		// is none.
 		round, won := 0, 0
 		fmt.Sscan(arg, &round, &won) // "over 12", or in Grief "over 12 2"
 		versus := versusOf(r.mapName)
@@ -372,10 +382,13 @@ func (l *lobby) pcSaid(r *room, rg *roomGame, line string) {
 		}
 		log.Printf("server: room %s's game is over", r.code)
 		time.AfterFunc(pcEndTakes, rg.cancel)
+		l.gameOver(r, rg)
 	case ours && verb != "over" && verb != "exit":
 		return
 	default: // the end has played out, or no one is left to watch it, or the game rotates its map
-		l.stop(r, over)
+		if r.game == rg {
+			l.stop(r, over)
+		}
 		l.quit(rg) // for a game that was over already, which stop leaves as it is
 	}
 	l.change()

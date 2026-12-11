@@ -89,9 +89,9 @@ func (*t5Title) done(*lobby, *roomGame) {}
 // drop notifies the game that the seat's player left the room, which means they left the game (bo1_lobby_drop,
 // bo1-zombies/src/server_mp/sv_lobby_mp.cpp). The game otherwise keeps the character of a player who quit, as it
 // keeps the character of a player who dropped.
-func (*t5Title) drop(l *lobby, r *room, s *seat) {
+func (*t5Title) drop(l *lobby, rg *roomGame, s *seat) {
 	if !s.gone {
-		r.game.g.command("bo1_lobby_drop " + s.local.String())
+		rg.g.command("bo1_lobby_drop " + s.local.String())
 	}
 }
 

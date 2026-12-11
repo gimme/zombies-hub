@@ -23,8 +23,8 @@ type title interface {
 	begin(l *lobby, r *room, rg *roomGame) *game
 	// done is called once rg's game has quit.
 	done(l *lobby, rg *roomGame)
-	// drop removes the character of s from the game. The player of s left the room.
-	drop(l *lobby, r *room, s *seat)
+	// drop removes the character of s from the game rg. The player of s left the room.
+	drop(l *lobby, rg *roomGame, s *seat)
 	// late is called at each sweep while rg waits for its players. It calls the game off when they take too long.
 	late(l *lobby, r *room, rg *roomGame)
 	// lacks reports whether p is missing what their room's map needs, and so can't be ready.

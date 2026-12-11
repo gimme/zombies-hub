@@ -1100,12 +1100,18 @@ func TestLauncherPlayJoining(t *testing.T) {
 // A PC game that ends with a player's game in it quits a moment after its end has played out, and the player's
 // launcher hears of that moment, to have their game leave first: a game that is in a game that quits tells its
 // player that the server went away. The launcher of a player who joins by hand is told nothing, as it has no game of
-// theirs to tell, and their room's game quits at once.
+// theirs to tell, and their room's game quits at once. The room is open meanwhile, from game over. So it goes for a
+// game whose end is cut short, everyone being ready for the next (ready): the launcher is then sent the next game
+// once the last has quit.
 func TestLauncherPlayLeave(t *testing.T) {
 	was := pcLeave
 	pcLeave = time.Second
 	t.Cleanup(func() { pcLeave = was })
-	for _, byHand := range []bool{false, true} {
+	for _, tc := range []struct{ byHand, ready bool }{{false, false}, {true, false}, {false, true}} {
+		byHand := tc.byHand
+		if tc.ready {
+			t.Setenv("FAKE_T6_END", "1m")
+		}
 		l, target := t6Lobby(t)
 		h := &web{lobby: l, publicPort: 4000}
 		ann := l.hello("", "Ann")
@@ -1126,25 +1132,49 @@ func TestLauncherPlayLeave(t *testing.T) {
 		if play := playOf(t, h, ann.Key); play.Leave {
 			t.Fatalf("by hand %v: told to leave a game that runs: %+v", byHand, play)
 		}
-		// game over, and the game's end plays out a moment later
+		// game over, and the game's end plays out a moment later, or not for a minute
 		game.SetDeadline(time.Time{})
 		game.Write([]byte("\xff\xff\xff\xffover"))
-		told := false
-		v := waitView(t, l, a, "the game's end played out", func(v view) bool {
-			if playOf(t, h, ann.Key).Leave {
-				told = true
+		waitView(t, l, a, "the room open at game over", func(v view) bool { return v.Room.State == "open" })
+		if play := playOf(t, h, ann.Key); tc.ready && (play.Leave || play.InGame || play.Game != nil) {
+			t.Fatalf("to the launcher, as the game's end plays: %+v", play)
+		}
+		if tc.ready {
+			if err := do(l, a, "ready", "ready", "true"); err != "" {
+				t.Fatal(err)
 			}
-			return told || v.Room.State == "open"
+		}
+		told := false
+		waitFor(t, "the game that is over to quit", func() bool {
+			if play := playOf(t, h, ann.Key); play.Leave {
+				told = true
+				if play.Game != nil {
+					t.Fatalf("the launcher is sent a game while the last one is yet to quit: %+v", play)
+				}
+			}
+			return told || !l.hasLast(a)
 		})
 		if told == byHand {
-			t.Fatalf("by hand %v: the launcher was told to have the game leave: %v", byHand, told)
+			t.Fatalf("by hand %v, ready %v: the launcher was told to have the game leave: %v", byHand, tc.ready, told)
 		}
-		if !byHand && v.Room.State != "ending" {
-			t.Errorf("the room as the launcher is told: %q, where its game is yet to quit", v.Room.State)
+		if !byHand && !l.hasLast(a) {
+			t.Errorf("ready %v: the game was gone as the launcher was told", tc.ready)
 		}
-		waitView(t, l, a, "the room open again", func(v view) bool { return v.Room.State == "open" })
-		if play := playOf(t, h, ann.Key); play.Leave || play.InGame || play.Game != nil {
-			t.Errorf("by hand %v: to the launcher, once the game is gone: %+v", byHand, play)
+		waitFor(t, "the game that is over to quit", func() bool { return !l.hasLast(a) })
+		if !tc.ready {
+			if play := playOf(t, h, ann.Key); play.Leave || play.InGame || play.Game != nil {
+				t.Errorf("by hand %v: to the launcher, once the game is gone: %+v", byHand, play)
+			}
+			continue
+		}
+		// the room's next game, which the launcher is sent once the last has quit
+		var play launcherapi.Play
+		waitFor(t, "the next game, to the launcher", func() bool {
+			play = playOf(t, h, ann.Key)
+			return play.Game != nil
+		})
+		if play.Leave || play.InGame {
+			t.Errorf("to the launcher, in the room's next game: %+v", play)
 		}
 	}
 }

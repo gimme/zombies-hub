@@ -38,7 +38,8 @@ import (
 // every client in the game ("egg 2" is Maxis's side of it), its "help bank", "help locker", "perk had jugg" or "perk
 // got jugg" what the client has from earlier games, as the script says it with the client's slot after it, and its
 // "over" game over, on round 7, with its end played out a moment later ("over 4 2"
-// is game over on round 4, and team 2 won); its "rotate" is the server rotating its map with no word of the script's.
+// is game over on round 4, and team 2 won), or FAKE_T6_END later, where its environment has that; its "rotate" is the
+// server rotating its map with no word of the script's.
 // Any other packet comes back as it is. With FAKE_T6_DEAF in its environment it answers nothing on its remote
 // console, as a game that is deaf to it.
 func fakeT6(port string) {
@@ -62,7 +63,11 @@ func fakeT6(port string) {
 	say("zombies_lobby: level")                                                      // the server's script, as the level starts
 	fmt.Println("\x1b[38;2;255;255;255m\x1b[2K\x1b[38;2;243;111;26mPlutonium r1 > ") // its prompt alone
 	deaf := os.Getenv("FAKE_T6_DEAF") != ""                                          // it answers nothing on its remote console
-	var clients []string                                                             // each slot's address, "" for a free one
+	endTakes := 300 * time.Millisecond                                               // its end, from game over
+	if d, err := time.ParseDuration(os.Getenv("FAKE_T6_END")); err == nil {
+		endTakes = d
+	}
+	var clients []string // each slot's address, "" for a free one
 	names := map[string]string{}
 	loading := map[string]bool{} // the clients that are on their way in, by address
 	buf := make([]byte, 2048)
@@ -182,7 +187,7 @@ func fakeT6(port string) {
 			stats(7)
 			say("zombies_lobby: over " + cmp.Or(strings.TrimSpace(over), "7"))
 			go func() {
-				time.Sleep(300 * time.Millisecond)
+				time.Sleep(endTakes)
 				say("zombies_lobby: exit")
 			}()
 		case oob && text == "rotate":
@@ -383,7 +388,7 @@ func udpSilent(conn *net.UDPConn, packet []byte) bool {
 // seat's address, once their pages call from the address their games come from; the room shows who is in it; no one
 // reaches the game's remote console through the relay; each round the server's script in the game says is its
 // players' record, on T6's own boards; a player who leaves the room is kicked; and at game over the room has the
-// game's report, and the server stops the game once the game's end has played out.
+// game's report, and is open, and the server stops the game once the game's end has played out.
 func TestT6Room(t *testing.T) {
 	l, target := t6Lobby(t)
 	a, b := l.hello("", "Ann").Token, l.hello("", "Bob").Token
@@ -536,16 +541,18 @@ func TestT6Room(t *testing.T) {
 	if string(script) != t6Script {
 		t.Errorf("the server's script in the game's home: %q", script)
 	}
-	// game over: the room says so, and the round, while the game's end plays, and is open again once it has
+	// game over: the room is open again at once, and has the game's report, of who was in it then, while the game's
+	// end plays, and after
 	annsGame.SetDeadline(time.Time{})
 	annsGame.Write([]byte("\xff\xff\xff\xffover"))
-	// game over: the room has the game's report, of who was in it then, while the game's end plays, and after
 	wantAnn := playerStats{Name: "Ann", Score: 1700, Cash: 500, Kills: 70, Headshots: 7, Downs: 0, Revives: 1}
-	for _, state := range []string{"ending", "open"} {
-		v = waitView(t, l, a, "the room "+state, func(v view) bool { return v.Room.State == state })
+	for _, when := range []string{"as the game's end plays", "once the game has quit"} {
+		v = waitView(t, l, a, "the room open, "+when, func(v view) bool {
+			return v.Room.State == "open" && (when == "as the game's end plays" || !l.hasLast(a))
+		})
 		res := v.Room.Result
 		if res == nil || res.Round != 7 || res.Map != "zm_standard_town" || len(res.Players) != 1 || v.Room.T6 != nil {
-			t.Fatalf("the room's report, %s: %+v, %+v", state, res, v.Room.T6)
+			t.Fatalf("the room's report, %s: %+v, %+v", when, res, v.Room.T6)
 		}
 		got := res.Players[0]
 		if got.Doors == nil || *got.Doors != 2 {
@@ -553,7 +560,10 @@ func TestT6Room(t *testing.T) {
 		}
 		wantAnn.ID, got.Doors, got.Avatar = got.ID, nil, ""
 		if got != wantAnn || v.Room.Note != "" {
-			t.Errorf("Ann's line of the report, %s: %+v, and the room's note %q", state, got, v.Room.Note)
+			t.Errorf("Ann's line of the report, %s: %+v, and the room's note %q", when, got, v.Room.Note)
+		}
+		if v.You.Ready || v.Room.Members[0].InGame || v.Room.StartsIn != 0 {
+			t.Errorf("the room, %s: %+v, and Ann ready %v", when, v.Room, v.You.Ready)
 		}
 	}
 	// and its round is Ann's record, with the party that started the game: Bob's is the one he saw begin
@@ -563,6 +573,150 @@ func TestT6Room(t *testing.T) {
 	if runs := l.t6().pluto.runs.Load(); runs != 0 {
 		t.Errorf("the server still counts %d games that run from its copy of Plutonium", runs)
 	}
+}
+
+// hasLast is whether the room of the player still has its last game, which is over and plays its end (room.last).
+func (l *lobby) hasLast(token string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.playerOf(token).room.last != nil
+}
+
+// t6Over is a T6 room of the named players whose game is at game over, with its end yet to play out for a minute:
+// the room is open again, and its game runs on. Each player's game is in that game, from an address of its own.
+func t6Over(t *testing.T, names ...string) (l *lobby, tokens []string, games []*net.UDPConn) {
+	t.Helper()
+	t.Setenv("FAKE_T6_END", "1m")
+	l, tokens, games = t6Up(t, names...)
+	for i, game := range games {
+		t6SeenAt(t, game)
+		waitView(t, l, tokens[0], names[i]+" in the game", func(v view) bool { return v.Room.Members[i].InGame })
+	}
+	waitView(t, l, tokens[0], "the game begun", func(v view) bool { return v.Room.State == "playing" })
+	games[0].Write([]byte("\xff\xff\xff\xffover"))
+	waitView(t, l, tokens[0], "the room open at game over", func(v view) bool { return v.Room.State == "open" })
+	return l, tokens, games
+}
+
+// A PC room is open again from its game's game over, while that game plays its end for its players: they can be
+// ready for the next game, and once they all are, the game that is over quits at once, and the next starts when it
+// has, after the countdown. A player who is not ready keeps the end playing for everyone.
+func TestT6RoomIsOpenFromGameOver(t *testing.T) {
+	l, tokens, games := t6Over(t, "Ann", "Bob")
+	a, b := tokens[0], tokens[1]
+	v := l.viewOf(a)
+	if v.Room.Result == nil || v.Room.Result.Round != 7 || len(v.Room.Result.Players) != 2 || v.Room.Note != "" {
+		t.Fatalf("the room's report at game over: %+v, and its note %q", v.Room.Result, v.Room.Note)
+	}
+	if v.You.Ready || v.Room.Members[0].InGame || v.Room.Members[1].Ready || v.Room.T6 != nil || v.Room.Up || v.Full {
+		t.Errorf("the room at game over: %+v, Ann ready %v, the server full %v", v.Room, v.You.Ready, v.Full)
+	}
+	// the game runs on for those who watch its end, and they still reach it
+	if !l.hasLast(a) || l.t6().pluto.runs.Load() != 1 {
+		t.Fatalf("the game that is over: the room's last %v, of %d that run", l.hasLast(a), l.t6().pluto.runs.Load())
+	}
+	for i, game := range games {
+		if udpSilent(game, []byte("\x05\x00\x00\x00 a netchan packet")) {
+			t.Errorf("the game of player %d reaches the game that is over no more", i)
+		}
+	}
+	// Ann is ready, and Bob watches the end: it plays on
+	if err := do(l, a, "ready", "ready", "true"); err != "" {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * l.countdown)
+	if v := l.viewOf(a); !v.You.Ready || v.Room.State != "open" || v.Room.StartsIn != 0 || !l.hasLast(a) {
+		t.Fatalf("the room, Ann alone ready: %s, starts in %d, its last game there %v", v.Room.State, v.Room.StartsIn,
+			l.hasLast(a))
+	}
+	// Bob is ready too: the game that is over quits, and the next one starts
+	began := time.Now()
+	if err := do(l, b, "ready", "ready", "true"); err != "" {
+		t.Fatal(err)
+	}
+	v = waitView(t, l, a, "the next game up", func(v view) bool { return v.Room.T6 != nil && v.Room.T6.Up })
+	if took := time.Since(began); took > 10*time.Second {
+		t.Errorf("the next game was up %v after everyone was ready", took.Round(time.Millisecond))
+	}
+	if v.Room.Result != nil || v.Room.Note != "" || l.hasLast(a) || l.t6().pluto.runs.Load() != 1 {
+		t.Errorf("the room in its next game: report %+v, note %q, last game there %v, %d games run", v.Room.Result,
+			v.Room.Note, l.hasLast(a), l.t6().pluto.runs.Load())
+	}
+	// their games join it, each at their seat in it (their pages' calls, to be ready, came from the test's address)
+	pagesAt(l, "127.0.0.2", a)
+	pagesAt(l, "127.0.0.3", b)
+	for i, game := range games {
+		if at, seat := t6SeenAt(t, game), l.seatAddr(tokens[i]); at != seat {
+			t.Errorf("the game of player %d is at %s in the next game, its seat at %s", i, at, seat)
+		}
+	}
+	waitView(t, l, a, "the next game begun", func(v view) bool { return v.Room.State == "playing" })
+}
+
+// The game that is over holds its port until it has quit, and the port is for its room's next game: on a server of
+// one game, that room is not full, and every other room is.
+func TestT6RoomHasItsLastGamesPort(t *testing.T) {
+	t.Setenv("FAKE_T6_END", "1m")
+	l, target := t6Lobby(t)
+	l.gamePorts = l.gamePorts[:1]
+	a := t6RoomUp(t, l, "Ann", "zm_standard_town", "127.0.0.2")
+	b := l.hello("", "Bob").Token
+	if err := do(l, b, "create", "map", "zm_standard_town"); err != "" {
+		t.Fatal(err)
+	}
+	pagesOpen(l, b)
+	annsGame := t6GameAt(t, "127.0.0.2", target)
+	t6SeenAt(t, annsGame)
+	waitView(t, l, a, "the game begun", func(v view) bool { return v.Room.State == "playing" })
+	annsGame.Write([]byte("\xff\xff\xff\xffover"))
+	v := waitView(t, l, a, "the room open at game over", func(v view) bool { return v.Room.State == "open" })
+	if v.Full || !l.viewOf(b).Full {
+		t.Errorf("the server is full for Ann %v, whose last game has its one port, and for Bob %v", v.Full, l.viewOf(b).Full)
+	}
+	if err := do(l, b, "ready", "ready", "true"); err != "The server is full." {
+		t.Errorf("Bob ready, the server's one port held: %q", err)
+	}
+	if err := do(l, a, "ready", "ready", "true"); err != "" {
+		t.Fatal(err)
+	}
+	v = waitView(t, l, a, "Ann's next game up", func(v view) bool { return v.Room.T6 != nil && v.Room.T6.Up })
+	if v.Room.Note != "" || l.hasLast(a) {
+		t.Errorf("Ann's room in its next game: note %q, last game there %v", v.Room.Note, l.hasLast(a))
+	}
+}
+
+// The game that is over quits before its end has played out once none of its players' games is in it: no one
+// watches the end then.
+func TestT6LastGameQuitsOnceNoOneIsInIt(t *testing.T) {
+	l, tokens, games := t6Over(t, "Ann", "Bob")
+	games[0].Write([]byte("\xff\xff\xff\xffleave"))
+	time.Sleep(3 * watchEvery / 2)
+	if !l.hasLast(tokens[0]) {
+		t.Fatal("the game that is over quit with Bob's game in it")
+	}
+	games[1].Write([]byte("\xff\xff\xff\xffleave"))
+	waitFor(t, "the game that is over to quit", func() bool { return !l.hasLast(tokens[0]) })
+	if v := l.viewOf(tokens[0]); v.Room.State != "open" || v.Room.Result == nil || v.Room.Note != "" || v.You.Ready {
+		t.Errorf("the room, its last game gone: %s, report %+v, note %q", v.Room.State, v.Room.Result, v.Room.Note)
+	}
+	if runs := l.t6().pluto.runs.Load(); runs != 0 {
+		t.Errorf("the server still counts %d games that run from its copy of Plutonium", runs)
+	}
+}
+
+// A player who leaves the room while its last game plays its end has their game kicked from that game, as from a
+// game in play, and once everyone has left the room, the game quits.
+func TestT6LastGameAndThePlayersWhoLeaveTheRoom(t *testing.T) {
+	l, tokens, games := t6Over(t, "Ann", "Bob")
+	do(l, tokens[1], "leave")
+	if !udpSilent(games[1], []byte("\xff\xff\xff\xffconnectReq")) {
+		t.Error("the game of a player who left the room was let into its last game again")
+	}
+	if udpSilent(games[0], []byte("\x05\x00\x00\x00 a netchan packet")) || !l.hasLast(tokens[0]) {
+		t.Fatal("the game that is over is gone for Ann, who is in the room")
+	}
+	do(l, tokens[0], "leave")
+	waitFor(t, "the game of a room that is gone to quit", func() bool { return l.t6().pluto.runs.Load() == 0 })
 }
 
 // t6RoomUp is a room of one player on a T6 map, with its game up. The player's page calls from the address.
@@ -644,7 +798,7 @@ func TestT6RoomsPlayAtOnce(t *testing.T) {
 	}
 	// one game ends, and the other plays on
 	annsGame.Write([]byte("\xff\xff\xff\xffover"))
-	waitView(t, l, a, "Ann's room open", func(v view) bool { return v.Room.State == "open" })
+	waitView(t, l, a, "Ann's room open, its game gone", func(v view) bool { return v.Room.State == "open" && !l.hasLast(a) })
 	if v := l.viewOf(b); v.Room.State != "playing" {
 		t.Errorf("Bob's room, as Ann's game ended: %s (%q)", v.Room.State, v.Room.Note)
 	}

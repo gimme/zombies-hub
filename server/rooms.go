@@ -76,7 +76,12 @@ const defaultRoomSize = 4
 //
 // A room on a Black Ops II map (a T6 map: mapEntry.of) has Plutonium's server for its game. Its players join that
 // game from their own copy of Black Ops II, not in their page (t6.go). Everything else works as described above,
-// except for what t6.go describes.
+// except for what t6.go describes. A room on a Black Ops III map is the same, on BOIII (t7.go).
+//
+// Such a room is open again from its game's game over, and not from when the game has quit (gameOver). The game's end
+// takes 20 seconds to play out on the players' PCs, and they can be ready for the next game meanwhile. The game that
+// is over runs on for those who watch its end (room.last), until the end has played out or everyone in the room is
+// ready, which stops it at once (checkReady). The room's next game starts once it has quit.
 //
 // The page calls the server over HTTP with JSON, on the port that serves the page (web.go). Each call identifies the
 // player by the token the server gave them, which the page stores. The token goes in an "Authorization: Bearer
@@ -325,6 +330,9 @@ type room struct {
 	// planned.
 	startsAt time.Time
 	game     *roomGame
+	// last is the room's last game, from its game over until it has quit: a PC game, whose end plays out on its
+	// players' PCs while the room is open for its next game (gameOver). It is nil at any other time.
+	last *roomGame
 	// had is the map it last had of each title, by the title's id. It goes back to that map when its host picks the
 	// title again (titleMap). It never says the room's title: the room's map does.
 	had map[string]string
@@ -351,6 +359,7 @@ type roomGame struct {
 	won        int    // a T6 game of Grief: the team that won it, 1 or 2, at game over (pcSaid), or 0
 	ending     string // why it is being stopped, or "" while it is not
 	leaving    bool   // a PC game: it quits in a moment, once its players' games have had time to leave it (quit)
+	quits      bool   // the server has had it quit (quit)
 	vacant     bool   // no one plays it or is on their way into it (checkGame), so the room's host may end it
 	// stats has each player's line of the scoreboard, by their seat's address ("bo1_lobby: stats"). The game reports
 	// the lines of the characters that are in it before each report of a round or of game over, and keepRounds
@@ -929,11 +938,14 @@ func (r *room) state() string {
 	}
 }
 
-func (r *room) seatOf(p *player) *seat {
-	if r.game == nil {
+func (r *room) seatOf(p *player) *seat { return r.game.seatOf(p) }
+
+// seatOf returns p's seat in rg, or nil when rg has none for p, or is nil.
+func (rg *roomGame) seatOf(p *player) *seat {
+	if rg == nil {
 		return nil
 	}
-	for _, s := range r.game.seats {
+	for _, s := range rg.seats {
 		if s.player == p {
 			return s
 		}
@@ -964,7 +976,7 @@ func (l *lobby) view(p *player) view {
 		LauncherFailed: p.launcher.Failed, LauncherDoing: l.launcherDoing(p),
 		LauncherOld: p.launcher.old || p.launcher.Setup},
 		Size: l.roomSize, MinPlayers: l.minPlayers, Mods: modList, Pictures: l.picturesShown, Rooms: []roomItem{},
-		Full: l.full(), DefaultMap: l.mapName("")}
+		Full: l.full(p.room), DefaultMap: l.mapName("")}
 	v.You.LauncherDownloading, v.You.LauncherGot = p.downloading()
 	if l.launcherOpen(p) {
 		v.You.LauncherOf = p.launcher.of
@@ -1414,9 +1426,17 @@ func (l *lobby) leave(p *player) {
 		}
 		l.checkGame(r)
 	}
+	// Their game may still be in the room's last game, at its end (room.last): it leaves that one too.
+	if s := r.last.seatOf(p); s != nil && !s.left {
+		s.left = true
+		r.last.title.drop(l, r.last, s)
+	}
 	if len(r.members) == 0 {
 		if r.game != nil {
 			l.stop(r, "Everyone left the room.")
+		}
+		if r.last != nil {
+			l.quit(r.last) // no one is left whom its end plays out for
 		}
 		delete(l.rooms, r.code)
 	}
@@ -1607,9 +1627,12 @@ func (l *lobby) allReady(r *room) bool {
 }
 
 // checkReady starts the countdown to r's game once everyone in r is ready, and calls it off when one of them is no
-// longer ready. It is called whenever someone's readiness may have changed. The game starts when the countdown ends.
-// If it can't start then (the server is stopping, for example), the room shows why, and everyone in it becomes
-// unready. The caller holds l.mu.
+// longer ready. It is called whenever someone's readiness may have changed. The game starts when the countdown ends
+// (startDue). The caller holds l.mu.
+//
+// A room whose last game still plays its end (room.last) has that game quit as the countdown begins: everyone is
+// ready for the next game, so no one watches the end. The game has the countdown to quit in, and it stays quit when
+// the countdown is called off.
 func (l *lobby) checkReady(r *room) {
 	ready := r.game == nil && len(r.members) >= l.minPlayers && l.rooms[r.code] == r && l.allReady(r)
 	switch {
@@ -1617,23 +1640,41 @@ func (l *lobby) checkReady(r *room) {
 		r.startsAt = time.Time{}
 		l.change()
 	case ready && r.startsAt.IsZero():
+		if last := r.last; last != nil && !last.quits {
+			log.Printf("server: room %s's last game stops before its end has played out: everyone is ready for the next",
+				r.code)
+			l.quit(last)
+		}
 		at := time.Now().Add(l.countdown)
 		r.startsAt = at
 		time.AfterFunc(l.countdown, func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
-			if r.startsAt != at {
-				return // the countdown was called off
+			if r.startsAt == at {
+				l.startDue(r)
 			}
-			r.startsAt = time.Time{}
-			if err := l.start(r); err != nil {
-				r.note = err.Error()
-				l.unready(r)
-			}
-			l.change()
+			// otherwise the countdown was called off
 		})
 		l.change()
 	}
+}
+
+// startDue starts r's game when the countdown to it has ended. A room whose last game has yet to quit (room.last)
+// waits for that: the game's players are on their way out of it, and it holds its port and its seats' addresses
+// until it has quit (runGame, which calls startDue again then). The room's button stays at the countdown's end
+// meanwhile, and a player who is no longer ready calls the start off as before (checkReady). If the game can't start
+// (the server is stopping, for example), the room shows why, and everyone in it becomes unready. The caller holds
+// l.mu.
+func (l *lobby) startDue(r *room) {
+	if r.startsAt.IsZero() || time.Now().Before(r.startsAt) || r.last != nil {
+		return
+	}
+	r.startsAt = time.Time{}
+	if err := l.start(r); err != nil {
+		r.note = err.Error()
+		l.unready(r)
+	}
+	l.change()
 }
 
 // start starts r's game on a free port, with a seat for each of r's members. The caller holds l.mu.
@@ -1674,12 +1715,11 @@ func (l *lobby) start(r *room) error {
 	}
 	l.busy[port] = true
 	// When this is the last game the server can run, the players in rooms without a game become unready. They can't
-	// be ready again until a game ends.
-	if l.full() {
-		for _, o := range l.rooms {
-			if o.game == nil {
-				l.unready(o)
-			}
+	// be ready again until a game ends. Not those of a room whose last game is yet to quit: its port is for that
+	// room's next game (full).
+	for _, o := range l.rooms {
+		if o.game == nil && l.full(o) {
+			l.unready(o)
 		}
 	}
 	// The log names the players by the names the game knows them by, as its other lines do, which tells them apart.
@@ -1848,7 +1888,7 @@ func (r *room) seatOfOrNil(p *player) *seat {
 // caller holds l.mu.
 func (l *lobby) leaveGame(r *room, s *seat) {
 	s.left = true
-	r.game.title.drop(l, r, s)
+	r.game.title.drop(l, r.game, s)
 }
 
 // checkGame ends a room's game when no character is left in it: everyone left it, or, once round 1 has begun, the
@@ -1897,6 +1937,7 @@ var pcLeave = 500 * time.Millisecond
 // quit has rg's game quit: at once, or pcLeave later for a PC game with the game of a player in it whose launcher
 // has it leave first. A player who joined by hand has no such launcher (setHand). The caller holds l.mu.
 func (l *lobby) quit(rg *roomGame) {
+	rg.quits = true
 	switch {
 	case rg.leaving: // it quits in a moment
 	case ownPC(rg) && slices.ContainsFunc(rg.seats, func(s *seat) bool { return s.in && !s.left && !s.player.byHand }):
@@ -2047,7 +2088,8 @@ func (l *lobby) withPlayers(res *gameResult) *gameResult {
 	return &c
 }
 
-// runGame runs a room's game until it ends or ctx is done. The room is open again after that.
+// runGame runs a room's game until it ends or ctx is done. The room is open again after that, unless it has been
+// since the game's game over (gameOver): its next game then starts now, when the countdown to it has ended (startDue).
 func (l *lobby) runGame(ctx context.Context, r *room, rg *roomGame) {
 	defer l.games.Done()
 	defer rg.cancel()
@@ -2058,6 +2100,18 @@ func (l *lobby) runGame(ctx context.Context, r *room, rg *roomGame) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	log.Printf("server: room %s's game ended: %s", r.code, ended)
+	for _, s := range rg.seats {
+		l.relay.release(s.local)
+	}
+	delete(l.busy, rg.port)
+	rg.title.done(l, rg)
+	if r.last == rg {
+		r.last = nil
+		l.startDue(r)
+		l.change() // the server is no longer full (full) if it was, so everyone may be ready for a game again
+		return
+	}
 	switch {
 	case l.ctx.Err() != nil:
 		r.note = "The server stopped."
@@ -2072,18 +2126,41 @@ func (l *lobby) runGame(ctx context.Context, r *room, rg *roomGame) {
 	default:
 		r.note = "The game crashed." // the log has the details
 	}
-	log.Printf("server: room %s's game ended: %s", r.code, ended)
-	for _, s := range rg.seats {
-		l.relay.release(s.local)
-	}
-	delete(l.busy, rg.port)
-	rg.title.done(l, rg)
+	l.reopen(r)
+	l.change() // the server is no longer full (full) if it was, so everyone may be ready for a game again
+}
+
+// reopen makes r a room with no game again, after its game. The caller holds l.mu.
+//
+// Each member's presence is brought up to date at once (updatePresence). A player whose own game was in the room's
+// game played on Windows until now, and no longer does. The next sweep would find that out, and take it for their
+// game having closed, which makes a player unready: one who was ready for the next game within that second was
+// unready again, with nothing said.
+func (l *lobby) reopen(r *room) {
 	r.game = nil
 	for _, m := range r.members {
 		m.ready = false // they report again that they are ready, for the room's next game
 		l.rename(m)     // use a name they asked for during the game
 	}
-	l.change() // the server is no longer full (full) if it was, so everyone may be ready for a game again
+	for _, m := range r.members {
+		l.updatePresence(m)
+	}
+}
+
+// gameOver opens r again at the game over of its PC game rg, which runs on: the end of a game takes 20 seconds to
+// play out on its players' PCs, and they waited that long, and for the game to quit after it, before they could be
+// ready for the next. The room shows how the game went (rg.result), or only that it was game over, and has no game
+// from here on. rg is its last game (room.last) until it has quit: when its end has played out (pcSaid), when no one
+// is left in it to watch that (pcStatus), or at once when everyone in the room is ready for the next game
+// (checkReady). The caller holds l.mu.
+func (l *lobby) gameOver(r *room, rg *roomGame) {
+	if rg.result != nil {
+		r.result = rg.result
+	} else {
+		r.note = rg.ending
+	}
+	r.last = rg
+	l.reopen(r)
 }
 
 // sweep runs every sweepEvery until the server stops. It takes the players who have been away for leaveAfter out of
@@ -2198,7 +2275,7 @@ func (l *lobby) setReady(p *player, ready bool) error {
 		return errors.New("You're not in a room.")
 	case p.room.game != nil:
 		return errors.New("The game is in progress.")
-	case ready && l.full():
+	case ready && l.full(p.room):
 		return errors.New("The server is full.")
 	case ready && l.missing(p):
 		return errors.New("You don't have the room's map yet.")
@@ -2270,10 +2347,15 @@ func (l *lobby) nameOf(token string) string {
 	return ""
 }
 
-// full reports whether all of the server's games are running: no port is free for another game (busy). No one may
-// become ready then (setReady), and the players in rooms without a game become unready when the last of these games
-// starts (start). The caller holds l.mu.
-func (l *lobby) full() bool {
+// full reports whether the server has no port for a game of r: all of its games are running, so no port is free for
+// another (busy). No one in r may become ready then (setReady), and the players in rooms without a game become
+// unready when the last of these games starts (start). A room whose last game is yet to quit (room.last) is never
+// full: that game's port is free for the room's next game, which starts once it has quit (startDue). r is nil for a
+// player in no room. The caller holds l.mu.
+func (l *lobby) full(r *room) bool {
+	if r != nil && r.last != nil {
+		return false
+	}
 	return !slices.ContainsFunc(l.gamePorts, func(port int) bool { return !l.busy[port] })
 }
 
