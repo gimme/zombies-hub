@@ -54,8 +54,8 @@ type rcon struct {
 	status func([]pcClient)
 	// parse reads a line of the game's answer to the status command (t6StatusLine).
 	parse func(line string) (c pcClient, client, status bool)
-	// gap is the least time between two packets to the console, for a game that drops one that comes sooner after
-	// the last (t7.go).
+	// gap is the least time between two packets to the console: the game drops one that comes sooner after the last
+	// (t6Gap, t7.go: watch).
 	gap time.Duration
 	// logged is set for a game that also writes each answer to its output, where the server reads it. rconWatch then
 	// prints no answer but that of a status that a console line asked for, which the output leaves out.

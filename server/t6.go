@@ -1220,11 +1220,18 @@ func t6StatusLine(line string) (c pcClient, client, status bool) {
 	return c, true, true
 }
 
+// t6Gap is the least time between two packets to a T6 game's remote console. The game takes one of them in each of its
+// server's frames, which are 50 ms, and drops any other that came in the same one, whoever sent it and whatever it
+// asks, with no rate limit set (t6Prepare). Without a gap, one command in forty came too soon after the server's own
+// status, and was lost: a player who left their room was not kicked. Two frames leave room for one that takes longer.
+// Tests lower it, as they do watchEvery.
+var t6Gap = 100 * time.Millisecond
+
 // t6Watch is a T6 game's watch (engine.watch) and also its console. Plutonium's server reads no console on stdin
 // under Wine, so the server talks to the game's remote console (rconWatch).
 func (g *game) t6Watch(done <-chan struct{}, silent chan<- time.Duration) {
 	t := g.t6()
-	g.rconWatch(rcon{password: t.rcon, send: t.send, status: t.status, parse: t6StatusLine}, done, silent)
+	g.rconWatch(rcon{password: t.rcon, send: t.send, status: t.status, parse: t6StatusLine, gap: t6Gap}, done, silent)
 }
 
 // t6Perk is the name of a persistent upgrade as the game's scripts have it, such as jugg or multikill_headshots.

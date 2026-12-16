@@ -301,8 +301,8 @@ func watchAddr(port int) *net.UDPAddr {
 // stop asks the game to quit and waits for it. It kills the game if that takes too long.
 //
 // A game that is asked on its console (engine.quit) is asked again every quitEvery until it has quit. The console of
-// a PC game is a packet away, and a T7 game drops a packet for its console that comes too soon after the last
-// (t7.go: watch), so one request can be lost. A game that missed it ran on until the runner's signal, seconds later.
+// a PC game is a packet away, and the game drops a packet for its console that comes too soon after the last
+// (rcon.gap), so one request can be lost. A game that missed it ran on until the runner's signal, seconds later.
 // A PC game whose end has played out has a second and a half until its level exits (pc.go: pcSaid): it then loaded
 // its map again, with its players in it, who saw the map's loading movie start before the game was gone.
 func (g *game) stop(cmd *exec.Cmd, exited <-chan error) error {

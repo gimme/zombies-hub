@@ -29,6 +29,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 	watchEvery = 50 * time.Millisecond // a second in the server: the tests wait on it
+	t6Gap = 10 * time.Millisecond      // a tenth of a second in the server, well within watchEvery as there
 	os.Exit(m.Run())
 }
 

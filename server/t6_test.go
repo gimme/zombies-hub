@@ -1844,6 +1844,30 @@ func TestGameOverText(t *testing.T) {
 	}
 }
 
+// A T6 game's remote console takes one packet a frame, and drops any other that came in the same one. So the server
+// sends lines that its console is given at once one after the other, with t6Gap between them, and the game has them all.
+func TestT6ConsoleSpacesItsLines(t *testing.T) {
+	l, tokens, _ := t6Up(t, "Ann", "Bob")
+	code := l.viewOf(tokens[0]).Room.Code
+	l.mu.Lock()
+	logDir := l.rooms[code].game.g.logDir
+	l.mu.Unlock()
+	const lines = 12 // fewer than the game's queue of them holds
+	began := time.Now()
+	for i := range lines {
+		l.command(fmt.Sprintf("%s say line %d", code, i))
+	}
+	waitFor(t, "the console's lines at the game", func() bool {
+		logs, _ := filepath.Glob(filepath.Join(logDir, "game-*.log"))
+		text, _ := os.ReadFile(logs[0])
+		return bytes.Count(text, []byte("got: say line ")) == lines
+	})
+	// the time since before the first was sent: a machine that is slow adds to it, and takes nothing away
+	if took, least := time.Since(began), (lines-1)*t6Gap; took < least {
+		t.Errorf("the game had %d lines after %v, which is less than the gaps between them: %v", lines, took, least)
+	}
+}
+
 // A PC game whose level runs answers its remote console, within the second. One that never does is deaf to it, and no
 // player's game gets into it, because the server lets players in only from the game's first status. The server stops
 // such a game soon after its level began, and its players are back in their room: it does not wait for as long as a
