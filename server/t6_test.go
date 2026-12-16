@@ -1824,6 +1824,41 @@ func TestT6ReportHasWhoLeft(t *testing.T) {
 	}
 }
 
+// A game of Black Ops III is over as its last player leaves it, and says so before it says the line that they left
+// with. The report that the lobby keeps has that line all the same. The last player is not one who left before the end,
+// as the one before them is.
+func TestReportHasTheLastToLeave(t *testing.T) {
+	l, tokens, games := t6Up(t, "Ann", "Bob")
+	a, b := tokens[0], tokens[1]
+	for i, game := range games {
+		t6SeenAt(t, game)
+		waitView(t, l, a, "a game in the game", func(v view) bool { return v.Room.Members[i].InGame })
+	}
+	waitView(t, l, a, "the game begun", func(v view) bool { return v.Room.State == "playing" })
+	games[0].Write([]byte("\xff\xff\xff\xffround 2"))
+	waitFor(t, "both players' round 2", func() bool { rounds, _ := recordsOf(l, b); return len(rounds) == 1 })
+	l.mu.Lock()
+	r := l.playerOf(a).room
+	rg := r.game
+	l.mu.Unlock()
+	for _, line := range []string{"left 1 900 400 5 1 1 0 0 0", "over 2", "left 0 1690 1500 10 1 0 0 0 0"} {
+		l.pcSaid(r, rg, "zombies_lobby: "+line)
+	}
+	rounds, _ := recordsOf(l, a)
+	l.mu.Lock()
+	res := l.withPlayers(l.reports[rounds[0].Game])
+	l.mu.Unlock()
+	if len(res.Players) != 2 {
+		t.Fatalf("the report: %+v", res)
+	}
+	if ann := res.Players[0]; ann.Name != "Ann" || ann.Left || ann.Score != 1690 || ann.Cash != 1500 || ann.Kills != 10 {
+		t.Errorf("Ann's line, who left last: %+v", ann)
+	}
+	if bob := res.Players[1]; bob.Name != "Bob" || !bob.Left || bob.LeftRound != 2 || bob.Score != 900 {
+		t.Errorf("Bob's line, who left before her: %+v", bob)
+	}
+}
+
 // How a game says it ended, while its end plays out: by its result, which has the winner of Grief and Turned.
 func TestGameOverText(t *testing.T) {
 	ann, bob := playerStats{Name: "Ann", Team: 1}, playerStats{Name: "Bob", Team: 2, Won: true}

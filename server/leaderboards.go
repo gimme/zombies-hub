@@ -212,10 +212,13 @@ func (rg *roomGame) lines(players []playerStats) []gameLine {
 // The round they reached stays what it was. A player whom no report has had yet reached none: they came after the last
 // round began, or the level counts no rounds. The last player to leave is not marked as gone, and neither is one whom
 // the server's end of the game takes out of it: the game ended with them in it. Nothing is noted before round 1, or
-// after game over, whose report is the last. The caller holds l.mu.
+// after a game over that has a result, which is the last report.
+//
+// A T7 game is over as its last player leaves, and says so before their line: "over", with no line of anyone, and then
+// "left". Such a game over has no result, and the game is the room's last by then (gameOver). The caller holds l.mu.
 func (l *lobby) leaves(r *room, rg *roomGame, s *seat, fields []string) {
 	st, ok := lineOf(fields)
-	if !ok || !rg.started || r.game != rg || rg.result != nil {
+	if !ok || !rg.started || r.game != rg && r.last != rg || rg.result != nil {
 		return
 	}
 	st = rg.named(r, slices.Index(rg.seats, s), st)
