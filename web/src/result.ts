@@ -86,7 +86,7 @@ export function showResult(result: GameResult): void {
     if (p.team) player.append(el('i', '', 'Team ' + p.team));
     if (mvp === p) {
       const stamp = el('span', 'mvp' + (fresh ? ' new' : ''), 'MVP');
-      stamp.title = 'The most golden stats' + (anyRed ? ', minus red ones' : '');
+      stamp.title = 'Most golden stats' + (anyRed ? ', minus red ones' : '');
       player.append(stamp);
     }
     who.append(player);
@@ -98,9 +98,10 @@ export function showResult(result: GameResult): void {
       const mark = m && (value === m.best ? 'best' : value === m.worst ? 'worst' : '');
       if (mark) {
         cell.classList.add(mark);
-        const [more, less] = stat === 'score' ? ['Highest', 'Lowest'] : stat === 'cash' ? ['Most', 'Least']
-          : ['Most', 'Fewest'];
-        cell.title = ((mark === 'best') === (way > 0) ? more : less) + ' ' + label.toLowerCase();
+        const [more, less] = stat === 'score' ? ['Highest', 'Lowest'] : ['Most', 'Fewest'];
+        // cash is the points that the player had left at the end
+        cell.title = ((mark === 'best') === (way > 0) ? more : less) + ' ' +
+          (stat === 'cash' ? 'leftover points' : label.toLowerCase());
       }
       const td = el('td');
       td.append(cell);
