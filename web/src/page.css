@@ -613,13 +613,16 @@ tr.left .avatar { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) { .tile.newlit img, .tile.newframe { animation: none; } }
 /* a line's maps, a mark each in the tiles' order: filled where the player has a best, in silver or gold where its
    tile would be framed so. The map and the best of the one under the pointer are in a tip over it (boardTip), as
-   a picture's name is */
+   a picture's name is. A filled one is a button that opens the report of the best's game, and takes the pointer
+   over the gaps beside it too, and above and below it in its line */
 .dots { display: inline-flex; gap: 3px; vertical-align: middle; }
-.dots span { width: 12px; height: 12px; box-sizing: border-box; border-radius: 3px;
+.dots > * { position: relative; width: 12px; height: 12px; padding: 0; box-sizing: border-box; border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.22); }
-.dots span.lit { border-color: transparent; background: rgba(255, 255, 255, 0.24); }
-.dots span.silver { border-color: #d0d6de; background: #d0d6de; }
-.dots span.gold { border-color: #f4c25b; background: #f4c25b; }
+.dots > .lit { border-color: transparent; background: rgba(255, 255, 255, 0.24); }
+.dots > .silver { border-color: #d0d6de; background: #d0d6de; }
+.dots > .gold { border-color: #f4c25b; background: #f4c25b; }
+.dots button::after { content: ''; position: absolute; inset: -13px -2.5px; }
+.dots button:hover:not(:disabled) { border-color: #fff; box-shadow: 0 0 0 1px #fff; }
 
 @media (max-width: 640px) {
   .shell { padding: 20px 16px 32px; }
@@ -639,7 +642,7 @@ tr.left .avatar { opacity: 0.6; }
   .tileshead .sum b { font-size: 24px; }
   /* a board of all the maps keeps its marks and its sum in the window: a long name is cut short for them */
   .dots { gap: 2px; }
-  .dots span { width: 7px; }
+  .dots > * { width: 7px; }
   #boardtables.all td.who { max-width: 0; }
   #boardtables.all .player { display: block; overflow: hidden; text-overflow: ellipsis; }
   .rooms li { flex-wrap: wrap; }

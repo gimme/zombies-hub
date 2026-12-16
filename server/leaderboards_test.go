@@ -289,6 +289,39 @@ func TestLeaderboardsOfAllAreCapped(t *testing.T) {
 	}
 }
 
+// The boards have the report of each best of the rows of all the maps, also of a best that is past the end of its
+// map's own board.
+func TestLeaderboardsOfAllHaveTheirReports(t *testing.T) {
+	l := testLobby(t)
+	l.maps = func() []string { return []string{"zombie_theater", "zombie_moon"} }
+	viewer := playerWith(l, "Viewer", func(*player) {})
+	playerWith(l, "Both", func(p *player) {
+		p.keepRound("zombie_theater", 2, 1, "low")
+		p.keepRound("zombie_moon", 2, 90, "high")
+	})
+	for i := range boardRows {
+		playerWith(l, fmt.Sprintf("P%d", i), func(p *player) { p.keepRound("zombie_theater", 2, i+2, "g") })
+	}
+	l.mu.Lock()
+	for _, id := range []string{"low", "high"} {
+		l.reports[id] = &gameResult{ID: id, Map: "zombie_theater", Round: 1, Players: []playerStats{}}
+	}
+	l.mu.Unlock()
+	_, b := getBoards(t, l, viewer)
+	rounds := b.of(t5).Rounds
+	if slices.ContainsFunc(rounds.Maps[0].Duo, func(r boardRow) bool { return r.Name == "Both" }) {
+		t.Fatalf("the map's board has the player past its rows: %+v", rounds.Maps[0].Duo)
+	}
+	if row := rounds.All.Rows[0]; row.Name != "Both" || len(row.Bests) != 2 {
+		t.Fatalf("the first row of all the maps: %+v", row)
+	}
+	for _, r := range rounds.All.Rows[0].Bests {
+		if b.Games[r.Game] == nil {
+			t.Errorf("no report of the best on %s, game %q", r.Map, r.Game)
+		}
+	}
+}
+
 // The server keeps a game's report while a record names it.
 func TestLeaderboardsKeepGamesOfRecords(t *testing.T) {
 	l := testLobby(t)

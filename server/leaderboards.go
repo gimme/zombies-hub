@@ -409,8 +409,8 @@ func (l *lobby) leaderboards(asker *player) leaderboards {
 		}
 	}
 	// kind returns the boards of one kind over mapNames, ranked by rank, and adds the reports of the games they name.
-	// The reports are those of the rows of the maps' boards, and of the asker's own row of all the maps, from whose
-	// bests the page opens a report too.
+	// The reports are those of the rows of the maps' boards, and of the rows of all the maps, the asker's own too, from
+	// whose bests the page opens a report too. A best of such a row can be past the end of its map's board.
 	kind := func(mapNames []string, records func(*player) []record, rank func(a, b allRow) int) kindBoards {
 		k := kindBoards{Maps: []mapBoards{}, All: l.allBoard(players, asker, mapNames, records, rank)}
 		for _, name := range mapNames {
@@ -422,8 +422,10 @@ func (l *lobby) leaderboards(asker *player) leaderboards {
 				game(row.Game)
 			}
 		}
-		for _, r := range k.All.Mine.Bests {
-			game(r.Game)
+		for _, row := range append(slices.Clone(k.All.Rows), k.All.Mine) {
+			for _, r := range row.Bests {
+				game(r.Game)
+			}
 		}
 		return k
 	}

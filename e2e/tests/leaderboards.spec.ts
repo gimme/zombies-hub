@@ -57,6 +57,18 @@ test("the leaderboards list a game's players, and open its report", async ({ ser
   await expect(lea.locator('#boardtables.all tr.mine')).toBeVisible();
   const card = lea.locator('#boardtables .tile:has(img[src="/maps/zombie_theater/preview"]) .score');
   await expect(card).toContainText('5');
+  // the mark of that map in each player's line opens the game's report; the other maps' marks are no buttons
+  const marks = lea.locator('#boardtables.all tbody tr:not(.mine) .dots button');
+  await expect(marks).toHaveCount(1);
+  await marks.hover();
+  await expect(lea.locator('#boardtip')).toHaveText('Kino der Toten: round 5');
+  await lea.locator('#boardtables.all .tablewrap').screenshot({ path: test.info().outputPath('marks.png') });
+  await marks.click();
+  await expect(lea.locator('#resulttitle')).toHaveText('Round 5');
+  await expect(lea.locator('#resultrows tr')).toHaveCount(2);
+  await lea.locator('#resultsback').click();
+  await expect(lea.locator('#boardtables.all tr.mine')).toBeVisible();
+  await expect(lea.locator('#boardtip')).toBeHidden();
   // then the map's own: players level with its best share its first place
   await lea.locator('#boardpicks').getByRole('radio', { name: 'Kino der Toten', exact: true }).click();
   await expect(lea.locator('#boardtables:not(.all) tr.mine')).toBeVisible();

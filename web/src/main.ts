@@ -232,12 +232,19 @@ function startLobbyPage(): void {
     if (reloadOnClick && (e.target as Element).closest('#play')) reload(false);
   });
   profileInit();
-  // A mark on a board of all the maps shows its tip while the pointer is on it and the mark stays where it is.
+  // A mark on a board of all the maps shows its tip while the pointer is on it and the mark stays where it is, and
+  // while it has the keyboard's or the gamepad's focus, which scrolls the page to it.
+  const focusedMark = () =>
+    $('boardtables').querySelector<HTMLElement>('[data-tip]:is(:focus-visible, body.padnav :focus)');
   $('boardtables').addEventListener('mouseover', (e) => {
     boardTip((e.target as Element).closest<HTMLElement>('[data-tip]'));
   });
-  $('boardtables').addEventListener('mouseout', () => boardTip(null));
-  overlay.addEventListener('scroll', () => boardTip(null), { passive: true });
+  for (const type of ['mouseout', 'focusout']) $('boardtables').addEventListener(type, () => boardTip(null));
+  $('boardtables').addEventListener('focusin', () => {
+    const mark = focusedMark();
+    if (mark) boardTip(mark);
+  });
+  overlay.addEventListener('scroll', () => boardTip(focusedMark()), { passive: true });
   roomInit();
   $('folderpick').onclick = () => chooseFolder('');
   $('folderforget').onclick = () => {

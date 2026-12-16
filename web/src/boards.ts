@@ -125,6 +125,7 @@ export async function loadBoards(): Promise<void> {
 
 // Shows the report of a game that the boards name, in their place, from its top.
 function openBoardReport(report: GameResult): void {
+  boardTip(null); // the tip of the mark that opened it
   boardReport = report;
   page.redraw();
   $('overlay').scrollTop = 0;
@@ -250,7 +251,8 @@ function showBoards(): void {
 // best, as a row of a map's board does. Under the rounds' tiles is a legend of what silver and gold stand for.
 //
 // Then come the players, ranked by the sum of their bests (for easter eggs, those with more of them first). Each has a
-// mark for each map, in the tiles' order: filled where they have a best, in the silver or gold of that best.
+// mark for each map, in the tiles' order: filled where they have a best, in the silver or gold of that best. A filled
+// mark opens the report of the game that set the best, as a tile does.
 function showAllBoard(tables: HTMLElement, maps: string[], rounds: boolean, all: AllBoard, boards: Leaderboards): void {
   const n = (x: number) => x.toLocaleString('en-US');
   // The frames a best may have. key is the name under which the browser keeps that the player has seen the frame
@@ -332,16 +334,25 @@ function showAllBoard(tables: HTMLElement, maps: string[], rounds: boolean, all:
   const dots = (row: AllRow) => {
     const bests = byMap(row);
     const box = el('span', 'dots');
-    const said: string[] = [];
     for (const name of maps) {
       const r = bests.get(name);
-      const dot = el('span', r ? frameOf(r) || 'lit' : '');
+      const report = r && boards.games[r.game];
+      const cls = r ? frameOf(r) || 'lit' : '';
+      let dot: HTMLElement;
+      if (report) {
+        const button = dot = el('button', cls);
+        button.type = 'button';
+        button.onclick = () => openBoardReport(report);
+      } else {
+        dot = el('span', cls);
+        if (r) dot.setAttribute('role', 'img');
+      }
       const tip = dot.dataset.tip = mapInfo(name).title + ': ' + (r ? says(r) : rounds ? 'no round yet' : 'not done');
-      if (r) said.push(tip);
+      if (r) dot.setAttribute('aria-label', tip);
       box.append(dot);
     }
-    box.setAttribute('role', 'img');
-    box.setAttribute('aria-label', said.join(', '));
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Best on each map');
     const td = el('td');
     td.append(box);
     return td;
@@ -365,7 +376,7 @@ function seenBests(): Set<string> {
 
 /**
  * Shows a tip over a mark of a board of all the maps, with the map and the best that the mark stands for (its
- * data-tip), while the pointer is on it. null takes the tip away.
+ * data-tip), while the pointer or the focus is on it. null takes the tip away.
  */
 export function boardTip(mark: HTMLElement | null): void {
   const tip = $('boardtip');
