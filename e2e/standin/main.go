@@ -16,12 +16,14 @@
 //	over <n> [s]            the same for game over; then the end scoreboard shows for s seconds (half a second
 //	                        without), each client still in the game hears "standin over <n>", and the game quits
 //	quit                    quits, and each client hears "standin quit" first, as from a server that quits
-//	bo1_lobby_drop <addr>   the server's: the player left the room, and their character goes
+//	bo1_lobby_drop <addr>   the server's: the player left the room, and their character goes, with their line of
+//	                        the scoreboard as it would be a round later
 //	exit <code>             ends with that exit code, as a game that fails does
 //
 // Black Ops II: the console is the remote console, with the password in storage/t6/lobby.cfg. A client joins with an
 // out-of-band "connect <name>". Remote console lines: status, round <n>, egg (the map's main quest done, with every
-// client in the game), over <n> (the end plays out for a moment, then "exit"), clientkick <slot>, quit.
+// client in the game), over <n> (the end plays out for a moment, then "exit"), clientkick <slot> (the client's line of
+// the scoreboard as for a Black Ops player who leaves), quit.
 package main
 
 import (
@@ -105,6 +107,7 @@ type t5Game struct {
 	seats   []string // the seats' addresses, in their places
 	in      map[string]bool
 	started bool
+	round   int // the last round it reported
 }
 
 func runT5(conn net.PacketConn, args []string, build string) {
@@ -187,6 +190,7 @@ func (g *t5Game) console() {
 		case "round", "over":
 			round, _, _ := strings.Cut(rest, " ")
 			n, _ = strconv.Atoi(round)
+			g.round = n
 			for i, seat := range g.seats {
 				if g.in[seat] {
 					g.say("stats " + seat + " " + stats(i, n))
@@ -203,6 +207,7 @@ func (g *t5Game) console() {
 		case "bo1_lobby_drop":
 			if g.in[rest] {
 				delete(g.in, rest)
+				g.say("left " + rest + " " + stats(slices.Index(g.seats, rest), g.round+1))
 				g.say("out " + rest)
 			}
 		case "exit":
@@ -233,6 +238,7 @@ func runT6(conn net.PacketConn) {
 	say(fmt.Sprintf("stand-in: Black Ops II on %s", conn.LocalAddr()))
 	say("map_rotate...")
 	var clients []t6Client // by slot; a free slot has no address
+	last := 0              // the last round it reported
 	lines := func(n int) {
 		for slot, c := range clients {
 			if c.address != "" {
@@ -281,6 +287,7 @@ func runT6(conn net.PacketConn) {
 			}
 			reply(status)
 		case "round":
+			last = number
 			lines(number)
 			say("zombies_lobby: round " + value)
 		case "egg": // the map's main quest is done, with every client in the game: a quest with no sides (0)
@@ -296,8 +303,9 @@ func runT6(conn net.PacketConn) {
 			say("zombies_lobby: over " + value)
 			time.AfterFunc(time.Second, func() { say("zombies_lobby: exit") })
 		case "clientkick":
-			if number >= 0 && number < len(clients) {
+			if number >= 0 && number < len(clients) && clients[number].address != "" {
 				clients[number] = t6Client{}
+				say(fmt.Sprintf("zombies_lobby: left %d %s", number, stats(number, last+1)))
 			}
 		case "quit":
 			say("quitting")

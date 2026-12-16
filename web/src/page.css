@@ -505,6 +505,9 @@ tr.mine td { background: rgba(200, 16, 46, 0.1); }
 tr.mine td:first-child { box-shadow: inset 3px 0 0 var(--accent-hi); }
 .player { display: flex; align-items: center; gap: 12px; }
 .player i { font-style: normal; font-size: 13px; font-weight: 400; color: var(--faint); }
+/* a player who left before the end (showResult): dimmed, but for what they are marked for */
+tr.left td, tr.left td:first-child { color: var(--faint); }
+tr.left .avatar { opacity: 0.6; }
 /* each column's best and worst (showResult), by their colour alone: gold, a weight heavier than the column's
    others, and a red quieter than the gold, so that the bests are what the eye finds first. A pill around the gold
    and a triangle by each, as they had, crowded a table of seven columns. */

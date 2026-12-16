@@ -236,6 +236,10 @@ export interface PlayerStats {
   /** The doors they bought. It is missing when the game reported no number. */
   doors?: number;
   avatar?: string;
+  /** They left the game before its end. The stats are those that they left with. */
+  left?: boolean;
+  /** The round that they left on. It is missing when no round began with them in the game. */
+  leftRound?: number;
 }
 
 /** The server's answer to POST /lobby/hello (server/rooms.go: hello). */

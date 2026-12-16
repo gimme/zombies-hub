@@ -396,6 +396,7 @@ func (t *t7Game) quit(g *game) bool {
 //	                                                points they earned, the points left to spend, their kills,
 //	                                                headshots, downs, revives and doors bought, and 0 for no team. It
 //	                                                is printed before "round" and "over".
+//	zombies_lobby: left 1 2100 350 14 2 1 0 0 0     the same line of a player who has left the game, as they left
 //	zombies_lobby: round 5                          a round begins
 //	zombies_lobby: gum pack zm_bgb_stock_option 0 1 the player in the slot, which is the last number, came to the game
 //	zombies_lobby: gum chew zm_bgb_perkaholic 3 1   with the GobbleGum in their pack, by its name in the game's
@@ -410,7 +411,9 @@ func (t *t7Game) quit(g *game) bool {
 //	zombies_lobby: exit                             the game's end has played out
 //
 // The level's scripts keep each of these numbers on the player (scripts/zm/_zm.gsc and its neighbours, as the game's
-// mod tools have them).
+// mod tools have them). The player still has them as the game calls the level for a client that goes
+// (scripts/shared/callbacks_shared.gsc: CodeCallback_PlayerDisconnect, on_disconnect). The script prints the line of
+// a player who leaves a frame later, as a T6 game's does (t6Script).
 //
 // Starting Round is the one mod of a T7 room (mods.go). The round is the game's own setting (startRound), and the
 // level starts on it (_zm.gsc: init_levelvars, which also gives each player 500 points for each round of it). The
@@ -508,6 +511,7 @@ function init()
 	level thread gums();
 	level thread egg();
 	level thread game_over();
+	callback::on_disconnect(&disconnected);
 }
 
 function number(value)
@@ -530,20 +534,36 @@ function kept(player, value, name)
 	return 0;
 }
 
+// A player's line of the scoreboard: "stats" while they are in the game, "left" as they leave it.
+function score_line(what, player)
+{
+	line = "zombies_lobby: " + what + " " + player GetEntityNumber();
+	line = line + " " + number(player.score_total) + " " + number(player.score);
+	line = line + " " + kept(player, player.kills, "kills") + " " + kept(player, player.headshots, "headshots");
+	line = line + " " + kept(player, player.downs, "downs") + " " + kept(player, player.revives, "revives");
+	return line + " " + kept(player, undefined, "doors_purchased") + " 0";
+}
+
 function stats()
 {
 	players = GetPlayers();
 
 	for (i = 0; i < players.size; i++)
-	{
-		player = players[i];
-		line = "zombies_lobby: stats " + player GetEntityNumber();
-		line = line + " " + number(player.score_total) + " " + number(player.score);
-		line = line + " " + kept(player, player.kills, "kills") + " " + kept(player, player.headshots, "headshots");
-		line = line + " " + kept(player, player.downs, "downs") + " " + kept(player, player.revives, "revives");
-		line = line + " " + kept(player, undefined, "doors_purchased") + " 0";
-		println(line);
-	}
+		println(score_line("stats", players[i]));
+}
+
+// A player leaves the game, and still has their numbers.
+function disconnected()
+{
+	level thread left(score_line("left", self));
+}
+
+// Prints the line of a player who leaves, a frame later: what the game prints as it kicks a player may not be in its
+// output.
+function left(line)
+{
+	wait 0.05;
+	println(line);
 }
 
 function rounds()

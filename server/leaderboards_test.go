@@ -438,7 +438,8 @@ func TestRoomsKeepRecords(t *testing.T) {
 }
 
 // A round counts as it begins, for each player whose character the game then says is in it: a game that never reaches
-// game over keeps its rounds, and its report. Game over's report takes the place of the last round's.
+// game over keeps its rounds, and its report. Game over's report takes the place of the last round's. The report has
+// each player's line as they left the game, and who left it before the others.
 func TestRoomsKeepRoundsAsTheyBegin(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "zombies.db")
 	l := testLobby(t)
@@ -464,8 +465,11 @@ func TestRoomsKeepRoundsAsTheyBegin(t *testing.T) {
 		"stats " + annAt + " 900 450 12 3 0 0 1",
 		"stats " + bobAt + " 800 400 10 1 1 0 0",
 		"round 2",
-		"stats " + annAt + " 1500 750 30 9 0 2 2", // and not Bob's: his character is gone
+		"left " + bobAt + " 1100 100 16 2 2 1 0", // Bob's character goes, in round 2
+		"out " + bobAt,
+		"stats " + annAt + " 1500 750 30 9 0 2 2",
 		"round 3",
+		"left " + annAt + " 1900 50 38 11 1 2 4", // and Ann's, the last: the game ends with it
 	} {
 		l.command(code + " print bo1_lobby: " + line)
 	}
@@ -493,11 +497,18 @@ func TestRoomsKeepRoundsAsTheyBegin(t *testing.T) {
 	if row.Name != "Ann" || row.Round != 3 || report == nil {
 		t.Fatalf("the game no one finished: %+v, %+v", row, report)
 	}
-	if report.Round != 3 || len(report.Players) != 1 || report.Players[0].Score != 1500 {
-		t.Errorf("its report: %+v", report)
+	if report.Round != 3 || len(report.Players) != 2 {
+		t.Fatalf("its report: %+v", report)
+	}
+	if got := report.Players[0]; got.Name != "Ann" || got.Left || got.Score != 1900 || got.Kills != 38 {
+		t.Errorf("Ann's line of the report, who left last: %+v", got)
+	}
+	if got := report.Players[1]; got.Name != "Bob" || !got.Left || got.LeftRound != 2 || got.Score != 1100 ||
+		got.Cash != 100 || got.Kills != 16 || got.Downs != 2 || got.Doors == nil || *got.Doors != 0 {
+		t.Errorf("Bob's line of the report, who left in round 2: %+v", got)
 	}
 	// The database keeps no records. A server that starts makes them from the game, whose report has the round each
-	// of its players reached: Bob's too, whose character was gone by its end, with his line as it last stood.
+	// of its players reached: Bob's too, whose character was gone by its end, with the line he left with.
 	l.mu.Lock()
 	l.save()
 	l.mu.Unlock()
@@ -517,8 +528,8 @@ func TestRoomsKeepRoundsAsTheyBegin(t *testing.T) {
 	started.mu.Lock()
 	kept := started.reports[row.Game]
 	started.mu.Unlock()
-	if kept == nil || len(kept.Players) != 1 || kept.Players[0].Score != 1500 || len(kept.lines) != 2 ||
-		!kept.lines[1].gone || kept.lines[1].round != 2 || kept.lines[1].Score != 800 || kept.lines[0].round != 3 {
+	if kept == nil || len(kept.Players) != 1 || kept.Players[0].Score != 1900 || len(kept.lines) != 2 ||
+		!kept.lines[1].gone || kept.lines[1].round != 2 || kept.lines[1].Score != 1100 || kept.lines[0].round != 3 {
 		t.Errorf("the report, once the server started again: %+v", kept)
 	}
 	// and the database has when each of the game's three rounds began, from round 1, with which the game's clock began
@@ -590,6 +601,25 @@ func recordsOf(l *lobby, token string) (rounds, eggs []record) {
 	defer l.mu.Unlock()
 	p := l.playerOf(token)
 	return slices.Clone(p.rounds), slices.Clone(p.eggs)
+}
+
+// A report that the page is sent has no line of a player who left a game that was imported, of whom only the record is
+// known (import.go): the page would show that they did nothing. The one of a player who left at once, with nothing, has
+// the doors they bought at least.
+func TestReportLeavesOutUnknownStats(t *testing.T) {
+	l := testLobby(t)
+	none := 0
+	res := &gameResult{ID: "game", Round: 12, lines: []gameLine{
+		{playerStats: playerStats{ID: "1", Name: "Ann", Score: 900}, round: 12},
+		{playerStats: playerStats{ID: "2", Name: "Bob"}, round: 9, gone: true},
+		{playerStats: playerStats{ID: "3", Name: "Cy", Doors: &none}, gone: true},
+	}}
+	l.mu.Lock()
+	got := l.withPlayers(res).Players
+	l.mu.Unlock()
+	if len(got) != 2 || got[0].Name != "Ann" || got[0].Left || got[1].Name != "Cy" || !got[1].Left || got[1].LeftRound != 0 {
+		t.Errorf("the report's players: %+v", got)
+	}
 }
 
 // A room's game needs two players: one alone can't say they are ready. It starts once another has come and both have.

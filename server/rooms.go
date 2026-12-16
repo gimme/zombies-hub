@@ -364,15 +364,20 @@ type roomGame struct {
 	// stats has each player's line of the scoreboard, by their seat's address ("bo1_lobby: stats"). The game reports
 	// the lines of the characters that are in it before each report of a round or of game over, and keepRounds
 	// empties stats after that report.
-	stats  map[string]playerStats
-	report *gameResult // how the game stood when its last round began (keepRounds)
+	stats map[string]playerStats
+	// slots has, in a PC game, the seat whose client the game's status last listed in each slot (pcStatus). It tells
+	// whose client left a slot, as the status may already list the game without them by the time the game's line
+	// about it is read (pcSaid: "left").
+	slots  map[int]*seat
+	report *gameResult // how the game stood when its last round began (keepRounds), and who left since (leaves)
 	result *gameResult // how the game went, set at game over
 	// events is what has happened in it besides its rounds, in order (note), and rounds is when each of its rounds
 	// began (roundBegins).
 	events []gameEvent
 	rounds []gameRound
 	// reached has the part of each player who has been in the game, by their id, as the last report that had a line
-	// of theirs left it (keepRounds), and order has those players in the order they first had a line.
+	// of theirs left it (keepRounds), or as they left the game (leaves). order has those players in the order they
+	// first had a line.
 	reached map[string]gameLine
 	order   []string
 }
@@ -381,8 +386,9 @@ type roomGame struct {
 // played it (from round 1), and the scoreboard line of each player whose character was in the game at that moment,
 // the most points first (bo1-zombies/src/server_mp/sv_lobby_mp.cpp: SV_Lobby_Stats). At game over, the page shows the
 // result to the players when they are back in the room, until they have seen it (web/index.html). Before game over,
-// the result is how the game stood when its last round began. The engine adds a final down for each player to it,
-// because everyone goes down when a game ends. A game that ends in another way than game over has no later report.
+// the result is how the game stood when its last round began. A game that ends in another way than game over has no
+// later report.
+// The page also gets the line of each player who had left by then, as they left (lines, withPlayers).
 // The result names the mods the game had. A game with mods counts for a record like any other game
 // (leaderboards.go), and only its report shows that it had mods. A game that started past round 1 (Starting Round)
 // sets no records, and its result is the room's alone.
@@ -410,13 +416,20 @@ type gameResult struct {
 
 // gameLine is a player's part in a game, as the database keeps it: their line of the scoreboard as it last stood
 // while their character was in the game, and the round they reached, which is the last round that began with their
-// character in it. That round is their record of the game, whether they were there for its end or had left.
+// character in it. That round is their record of the game, whether they were there for its end or had left. A player
+// who left has the line that they left with (leaves), or the one they had as that round began where the game reported
+// none, as in a game from before the games did.
 type gameLine struct {
 	playerStats
 	round   int   // the round they reached
 	seconds int64 // when that round began, in seconds from round 1
 	gone    bool  // their character was no longer in the game at the report, whose Players have no line of theirs
 }
+
+// known reports whether the line has its player's stats. The line of a player who left a game that was imported has
+// none: their record was all there was of them (import.go). A line of a game has at least the points that everyone
+// starts with, or the number of doors.
+func (line gameLine) known() bool { return line.Score != 0 || line.Doors != nil }
 
 // allLines returns the lines of the game's report: its own, or else those of its Players, each of whom reached the
 // report's round.
@@ -556,6 +569,10 @@ type playerStats struct {
 	Doors *int `json:"doors,omitempty"`
 	// Avatar is their current picture, filled in when the report is sent to the page (withPlayers).
 	Avatar string `json:"avatar,omitempty"`
+	// Left is set on the line of a player who left the game before its end, and LeftRound is the round it was on then,
+	// or 0 where they reached none. Both are filled in like the picture. The report itself has them in its lines.
+	Left      bool `json:"left,omitempty"`
+	LeftRound int  `json:"leftRound,omitempty"`
 }
 
 // seat is a player's place in a room's game. The player keeps it until the game ends.
@@ -1953,29 +1970,51 @@ func (l *lobby) quit(rg *roomGame) {
 	}
 }
 
-// scored stores a player's line of the scoreboard as the game reported it (stats), by their seat's address. The
-// fields are all the points they earned, the points they have left to spend, their kills, headshots, downs and
-// revives, and the doors they bought. A game built before the engine counted doors leaves out the doors. A T6 game
-// adds the player's team in Grief, or 0 (t6Script).
+// scored stores a player's line of the scoreboard as the game reported it (stats), by their seat's address.
 func (rg *roomGame) scored(seat string, fields []string) {
-	if len(fields) < 6 || len(fields) > 8 {
+	st, ok := lineOf(fields)
+	if !ok {
 		return
+	}
+	if rg.stats == nil {
+		rg.stats = map[string]playerStats{}
+	}
+	rg.stats[seat] = st
+}
+
+// lineOf reads a line of the scoreboard as a game reports it. The fields are all the points the player earned, the
+// points they have left to spend, their kills, headshots, downs and revives, and the doors they bought. A game built
+// before the engine counted doors leaves out the doors. A T6 game adds the player's team in Grief, or 0 (t6Script).
+// ok is false for anything else.
+func lineOf(fields []string) (st playerStats, ok bool) {
+	if len(fields) < 6 || len(fields) > 8 {
+		return st, false
 	}
 	var n [8]int
 	for i, field := range fields {
 		n[i], _ = strconv.Atoi(field)
 	}
-	if rg.stats == nil {
-		rg.stats = map[string]playerStats{}
-	}
-	st := playerStats{Score: n[0], Cash: n[1], Kills: n[2], Headshots: n[3], Downs: n[4], Revives: n[5]}
+	st = playerStats{Score: n[0], Cash: n[1], Kills: n[2], Headshots: n[3], Downs: n[4], Revives: n[5]}
 	if len(fields) >= 7 {
 		st.Doors = &n[6]
 	}
 	if n[7] == 1 || n[7] == 2 {
 		st.Team = n[7]
 	}
-	rg.stats[seat] = st
+	return st, true
+}
+
+// named returns a line of the scoreboard of the player at place i of r's game rg, with the player and their team.
+// Only a room with teams has them: the team that a T6 game of Grief says, or else the player's by their place.
+func (rg *roomGame) named(r *room, i int, st playerStats) playerStats {
+	st.ID, st.Name = rg.seats[i].player.id, rg.seats[i].player.asked
+	switch {
+	case !r.teams():
+		st.Team = 0
+	case st.Team == 0:
+		st.Team = teamOf(i, len(rg.seats))
+	}
+	return st
 }
 
 // gameID returns the ID of r's game rg: the room's code and when the game started.
@@ -2002,14 +2041,7 @@ func (l *lobby) result(r *room, rg *roomGame, round int) *gameResult {
 	teams := r.teams()
 	for i, s := range rg.seats {
 		if st, ok := rg.stats[s.local.String()]; ok {
-			st.ID, st.Name = s.player.id, s.player.asked
-			// only a room with teams has them: the team that a T6 game of Grief says, or else the player's by their place
-			switch {
-			case !teams:
-				st.Team = 0
-			case st.Team == 0:
-				st.Team = teamOf(i, len(rg.seats))
-			}
+			st = rg.named(r, i, st)
 			st.Won = versus == grief && st.Team == rg.won
 			res.Players = append(res.Players, st)
 		}
@@ -2075,19 +2107,29 @@ func (p *player) discordAvatar() string {
 	return p.discord.Avatar
 }
 
-// withPlayers returns a copy of res with its players' current names and pictures (avatar), like everything else the
-// page shows about a player. The server keeps a report with the names its players had at the time, and without
-// their pictures. A player whom the server has forgotten since keeps the name in the report. The caller holds l.mu.
+// withPlayers returns a copy of res for the page. Its players are all who were in the game: those of res, then those
+// who had left by then (Left), whose lines say how they left it (lines). It has the players' current names and
+// pictures (avatar), like everything else the page shows about a player. The server keeps a report with the names its
+// players had at the time, and without their pictures. A player whom the server has forgotten since keeps the name in
+// the report. The caller holds l.mu.
 func (l *lobby) withPlayers(res *gameResult) *gameResult {
 	if res == nil {
 		return res
 	}
 	c := *res
-	c.Players = slices.Clone(res.Players)
-	for i := range c.Players {
-		if p := l.players[c.Players[i].ID]; p != nil {
-			c.Players[i].Name, c.Players[i].Avatar = p.asked, l.avatar(p)
+	c.Players = []playerStats{}
+	for _, line := range res.allLines() {
+		if line.gone && !line.known() {
+			continue
 		}
+		st := line.playerStats
+		if line.gone {
+			st.Left, st.LeftRound = true, line.round
+		}
+		if p := l.players[st.ID]; p != nil {
+			st.Name, st.Avatar = p.asked, l.avatar(p)
+		}
+		c.Players = append(c.Players, st)
 	}
 	return &c
 }

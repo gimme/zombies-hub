@@ -215,6 +215,12 @@ func (l *lobby) pcStatus(r *room, rg *roomGame, clients []pcClient) {
 		// has their game ask to join again only while the game has none (launcherPlay).
 		changed = changed || (slot >= 0) != (s.slot >= 0)
 		s.slot = slot
+		if slot >= 0 {
+			if rg.slots == nil {
+				rg.slots = map[int]*seat{}
+			}
+			rg.slots[slot] = s
+		}
 		if now := i >= 0 && clients[i].in; now != s.in {
 			s.in, changed = now, true
 			if now {
@@ -318,6 +324,16 @@ func (l *lobby) pcSaid(r *room, rg *roomGame, line string) {
 				if err == nil && slot >= 0 && s.slot == slot {
 					rg.scored(s.local.String(), fields[1:])
 				}
+			}
+		}
+		return
+	}
+	if ours && verb == "left" {
+		// a player's line of the scoreboard as they left the game, by the slot that their client had
+		if fields := strings.Fields(arg); len(fields) > 0 {
+			slot, err := strconv.Atoi(fields[0])
+			if s := rg.slots[slot]; err == nil && s != nil {
+				l.leaves(r, rg, s, fields[1:])
 			}
 		}
 		return

@@ -39,7 +39,8 @@ import (
 // got jugg" what the client has from earlier games, as the script says it with the client's slot after it, and its
 // "over" game over, on round 7, with its end played out a moment later ("over 4 2"
 // is game over on round 4, and team 2 won), or FAKE_T6_END later, where its environment has that; its "rotate" is the
-// server rotating its map with no word of the script's.
+// server rotating its map with no word of the script's. A client that goes, at its "leave" or kicked, has the script
+// say its line of the scoreboard ("left"), as the line would be a round later.
 // Any other packet comes back as it is. With FAKE_T6_DEAF in its environment it answers nothing on its remote
 // console, as a game that is deaf to it.
 func fakeT6(port string) {
@@ -68,6 +69,18 @@ func fakeT6(port string) {
 		endTakes = d
 	}
 	var clients []string // each slot's address, "" for a free one
+	last := 0            // the last round that began
+	// a client's line of the scoreboard, by its slot: a thousand points a slot and a hundred a round, and so on
+	line := func(what string, slot, round int) {
+		say(fmt.Sprintf("zombies_lobby: %s %d %d %d %d %d %d %d %d %d", what, slot, 1000*(slot+1)+100*round,
+			500*(slot+1), 10*round+slot, round, slot, 1-slot, 2, slot%2+1))
+	}
+	goes := func(slot int) {
+		if slot >= 0 && slot < len(clients) && clients[slot] != "" {
+			line("left", slot, last+1)
+			clients[slot] = ""
+		}
+	}
 	names := map[string]string{}
 	loading := map[string]bool{} // the clients that are on their way in, by address
 	buf := make([]byte, 2048)
@@ -111,8 +124,8 @@ func fakeT6(port string) {
 				say("quitting")
 				os.Exit(0)
 			case kick:
-				if i, err := strconv.Atoi(slot); err == nil && i < len(clients) {
-					clients[i] = ""
+				if i, err := strconv.Atoi(slot); err == nil {
+					goes(i)
 				}
 			default:
 				say("got: " + line)
@@ -120,12 +133,10 @@ func fakeT6(port string) {
 			}
 			continue
 		}
-		// each client's line of the scoreboard, by its slot: a thousand points a slot and a hundred a round, and so on
 		stats := func(round int) {
 			for slot, address := range clients {
 				if address != "" {
-					say(fmt.Sprintf("zombies_lobby: stats %d %d %d %d %d %d %d %d %d", slot, 1000*(slot+1)+100*round,
-						500*(slot+1), 10*round+slot, round, slot, 1-slot, 2, slot%2+1))
+					line("stats", slot, round)
 				}
 			}
 		}
@@ -142,8 +153,8 @@ func fakeT6(port string) {
 		}
 		switch {
 		case oob && isRound:
-			n, _ := strconv.Atoi(round)
-			stats(n)
+			last, _ = strconv.Atoi(round)
+			stats(last)
 			say("zombies_lobby: round " + round)
 		case oob && (text == "connectReq" || connects):
 			delete(loading, from.String())
@@ -169,9 +180,7 @@ func fakeT6(port string) {
 			}
 			loading[from.String()] = text == "loading"
 		case oob && text == "leave":
-			if i := slices.Index(clients, from.String()); i >= 0 {
-				clients[i] = ""
-			}
+			goes(slices.Index(clients, from.String()))
 			delete(loading, from.String())
 		case oob && isEgg:
 			line := "zombies_lobby: egg " + cmp.Or(strings.TrimSpace(side), "0")
@@ -541,8 +550,8 @@ func TestT6Room(t *testing.T) {
 	if string(script) != t6Script {
 		t.Errorf("the server's script in the game's home: %q", script)
 	}
-	// game over: the room is open again at once, and has the game's report, of who was in it then, while the game's
-	// end plays, and after
+	// game over: the room is open again at once, and has the game's report, of who was in it then, and then of Bob as
+	// he left it, while the game's end plays, and after
 	annsGame.SetDeadline(time.Time{})
 	annsGame.Write([]byte("\xff\xff\xff\xffover"))
 	wantAnn := playerStats{Name: "Ann", Score: 1700, Cash: 500, Kills: 70, Headshots: 7, Downs: 0, Revives: 1}
@@ -551,8 +560,11 @@ func TestT6Room(t *testing.T) {
 			return v.Room.State == "open" && (when == "as the game's end plays" || !l.hasLast(a))
 		})
 		res := v.Room.Result
-		if res == nil || res.Round != 7 || res.Map != "zm_standard_town" || len(res.Players) != 1 || v.Room.T6 != nil {
+		if res == nil || res.Round != 7 || res.Map != "zm_standard_town" || len(res.Players) != 2 || v.Room.T6 != nil {
 			t.Fatalf("the room's report, %s: %+v, %+v", when, res, v.Room.T6)
+		}
+		if got := res.Players[1]; got.Name != "Bob" || !got.Left || got.LeftRound != 3 || got.Score != 2400 {
+			t.Errorf("Bob's line of the report, %s: %+v", when, got)
 		}
 		got := res.Players[0]
 		if got.Doors == nil || *got.Doors != 2 {
@@ -1752,6 +1764,63 @@ func TestT6StartingRound(t *testing.T) {
 	l.mu.Unlock()
 	if reports != 0 || unsaved != 0 {
 		t.Errorf("a game that started on round 20 left %d reports, %d of them to save", reports, unsaved)
+	}
+}
+
+// The report of a T6 game has a player who left it, after those who were there for its end, with the stats and the
+// team that they left with and the round it was on: in a game that sets records, and in those that set none, whose
+// report is the room's alone.
+func TestT6ReportHasWhoLeft(t *testing.T) {
+	for _, tc := range []struct {
+		name, mapName string
+		mods          []string
+		round         int // the round that begins before Cid leaves, or 0 in a game that counts none
+		team, kept    int // Cid's team in the report, and how many reports the lobby keeps
+	}{
+		{"co-op", "zm_standard_town", nil, 3, 0, 1},
+		{"Starting Round", "zm_standard_town", []string{"startround=20"}, 20, 0, 0},
+		{"Grief", "zm_grief_town", nil, 3, 1, 0}, // the game says that its third slot is in team 1
+		{"Turned", "zm_cleansed_diner", nil, 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, target := t6Versus(t)
+			a, b, c := l.hello("", "Ann").Token, l.hello("", "Bob").Token, l.hello("", "Cid").Token
+			do(l, a, "create", "map", tc.mapName)
+			if err := setMods(l, a, tc.mods...); err != "" {
+				t.Fatal(err)
+			}
+			do(l, b, "join", "room", l.viewOf(a).Room.Code)
+			do(l, c, "join", "room", l.viewOf(a).Room.Code)
+			games := t6Playing(t, l, target, a, b, c)
+			if tc.round > 0 {
+				games[0].Write([]byte("\xff\xff\xff\xffround " + strconv.Itoa(tc.round)))
+			}
+			games[2].Write([]byte("\xff\xff\xff\xffleave"))
+			waitView(t, l, a, "Cid out of the game", func(v view) bool { return !v.Room.Members[2].InGame })
+			// The game's line of a player who left counts once its status lists them no more, too, as the two can come
+			// in either order.
+			l.mu.Lock()
+			r := l.playerOf(a).room
+			rg := r.game
+			l.mu.Unlock()
+			l.pcSaid(r, rg, "zombies_lobby: left 2 7777 70 41 9 2 1 3 1")
+			games[0].Write([]byte("\xff\xff\xff\xffover 30 2"))
+			res := waitView(t, l, a, "the room's report", func(v view) bool { return v.Room.Result != nil }).Room.Result
+			if len(res.Players) != 3 || res.Players[0].Left || res.Players[1].Left {
+				t.Fatalf("the report: %+v", res)
+			}
+			cid := res.Players[2]
+			if cid.Name != "Cid" || !cid.Left || cid.LeftRound != tc.round || cid.Score != 7777 || cid.Cash != 70 ||
+				cid.Kills != 41 || cid.Downs != 2 || cid.Doors == nil || *cid.Doors != 3 || cid.Team != tc.team || cid.Won {
+				t.Errorf("Cid's line: %+v", cid)
+			}
+			l.mu.Lock()
+			reports := len(l.reports)
+			l.mu.Unlock()
+			if reports != tc.kept {
+				t.Errorf("the lobby keeps %d reports, want %d", reports, tc.kept)
+			}
+		})
 	}
 }
 

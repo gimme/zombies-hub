@@ -43,6 +43,9 @@ import (
 // The maps on which the players play against each other (title.go: mapEntry.versus), T6's maps of Grief and Turned,
 // have no boards. Their games are won, not survived: a round of Grief is how long both teams lasted, and Turned
 // counts no rounds. Their games set no records, and the database keeps no report of them.
+//
+// A game's report has every player who was in it, also those who left before its end, after the others (withPlayers).
+// The game reports the stats that a player leaves with (leaves).
 
 // boardRows is how many players a board lists at most.
 const boardRows = 50
@@ -134,19 +137,21 @@ func (r *room) records() bool {
 	return versusOf(r.mapName) == coop && startRound(r.mods) == 1
 }
 
-// keepRounds records the round of res for each of rg's players whose character is in the game: the players that rg has
-// a line of the scoreboard for. The size of the party is the number of players that started the game. keepRounds also
-// keeps the report, with the part of every player who has been in the game (reach). It then clears the lines of the
-// scoreboard, so that the game's next lines are those of the players who are in it then. For a game that sets no
-// records (records) it keeps nothing, and only clears the lines. The caller holds l.mu.
+// keepRounds gives res the part of every player who has been in the game (reach). In a game that sets records
+// (records), it also records the round of res for each of rg's players whose character is in the game, which are the
+// players that rg has a line of the scoreboard for, and keeps the report. The size of the party is the number of
+// players that started the game. keepRounds then clears the lines of the scoreboard, so that the game's next lines are
+// those of the players who are in it then. The caller holds l.mu.
 func (l *lobby) keepRounds(r *room, rg *roomGame, res *gameResult) {
+	if rg.started {
+		res.lines = rg.reach(res)
+	}
 	if res.Round > 0 && rg.started && r.records() {
 		for _, s := range rg.seats {
 			if _, ok := rg.stats[s.local.String()]; ok {
 				s.player.keepRound(r.mapName, len(rg.seats), res.Round, res.ID)
 			}
 		}
-		res.lines = rg.reach(res)
 		rg.report = res
 		l.keepGame(res)
 	}
@@ -155,34 +160,85 @@ func (l *lobby) keepRounds(r *room, rg *roomGame, res *gameResult) {
 
 // reach notes what res says of the players whose character is in rg's game: their line of the scoreboard as it stands,
 // and the round they have reached, which is the report's when that is later than the one they had. It returns the
-// part of every player who has been in the game: first those of res, in its order, then those who have left, in the
-// order they came.
+// part of every player who has been in the game (lines).
 func (rg *roomGame) reach(res *gameResult) []gameLine {
-	if rg.reached == nil {
-		rg.reached = map[string]gameLine{}
+	for _, id := range rg.order {
+		line := rg.reached[id]
+		line.gone = true // but for those of res, below
+		rg.reached[id] = line
 	}
-	lines := []gameLine{}
 	for _, st := range res.Players {
-		line, was := rg.reached[st.ID]
-		if !was {
-			rg.order = append(rg.order, st.ID)
-		}
+		line := rg.reached[st.ID]
 		if res.Round > line.round {
 			line.round, line.seconds = res.Round, res.Seconds
 		}
 		line.playerStats, line.gone = st, false
-		rg.reached[st.ID] = line
-		lines = append(lines, line)
+		rg.keepLine(line)
+	}
+	return rg.lines(res.Players)
+}
+
+// keepLine notes a player's part in rg's game, in the place of the one that rg had of them.
+func (rg *roomGame) keepLine(line gameLine) {
+	if rg.reached == nil {
+		rg.reached = map[string]gameLine{}
+	}
+	if _, was := rg.reached[line.ID]; !was {
+		rg.order = append(rg.order, line.ID)
+	}
+	rg.reached[line.ID] = line
+}
+
+// lines returns the part of every player who has been in rg's game: first those of players, in their order, then
+// those who have left, the highest score first.
+func (rg *roomGame) lines(players []playerStats) []gameLine {
+	lines := []gameLine{}
+	for _, st := range players {
+		lines = append(lines, rg.reached[st.ID])
 	}
 	for _, id := range rg.order {
-		if !slices.ContainsFunc(res.Players, func(st playerStats) bool { return st.ID == id }) {
-			line := rg.reached[id]
-			line.gone = true
-			rg.reached[id] = line
+		if line := rg.reached[id]; line.gone {
 			lines = append(lines, line)
 		}
 	}
+	slices.SortStableFunc(lines[len(players):], func(a, b gameLine) int { return b.Score - a.Score })
 	return lines
+}
+
+// leaves notes the line of the scoreboard that the player of the seat left rg's game with, as the game reports it when
+// their character goes ("left"). It takes the place of the line they had when the last round began, also in the report
+// that the lobby keeps of the game, which has no later one when the game ends without game over.
+//
+// The round they reached stays what it was. A player whom no report has had yet reached none: they came after the last
+// round began, or the level counts no rounds. The last player to leave is not marked as gone, and neither is one whom
+// the server's end of the game takes out of it: the game ended with them in it. Nothing is noted before round 1, or
+// after game over, whose report is the last. The caller holds l.mu.
+func (l *lobby) leaves(r *room, rg *roomGame, s *seat, fields []string) {
+	st, ok := lineOf(fields)
+	if !ok || !rg.started || r.game != rg || rg.result != nil {
+		return
+	}
+	st = rg.named(r, slices.Index(rg.seats, s), st)
+	line := rg.reached[st.ID]
+	line.playerStats = st
+	line.gone = rg.ending == "" && slices.ContainsFunc(rg.order, func(id string) bool {
+		return id != st.ID && !rg.reached[id].gone
+	})
+	rg.keepLine(line)
+	if rg.report == nil {
+		return
+	}
+	// a copy, as the one before may still be read (keepEvents)
+	res := *rg.report
+	res.Players = []playerStats{}
+	for _, was := range rg.report.Players {
+		if line := rg.reached[was.ID]; !line.gone {
+			res.Players = append(res.Players, line.playerStats)
+		}
+	}
+	res.lines = rg.lines(res.Players)
+	rg.report = &res
+	l.keepGame(&res)
 }
 
 // keepGame keeps the report of a game, as it stands or as it ended: in the database, in the place of the game's

@@ -1,6 +1,8 @@
 // The leaderboards: each game's own, with its kinds of board and its maps; a game's players on the board of all the
 // maps and on the map's own, numbered alike where level, a row's report, and the button that opens and closes them; a
-// game that no one finished; and a player who leaves the end scoreboard while the game runs on for the others.
+// game that no one finished; a player who left a game, in its report; and one who leaves the end scoreboard while the
+// game runs on for the others.
+import type { Page } from '@playwright/test';
 import { expect, joinRoom, makeRoom, playRoomGame, said, test } from '../fixtures';
 
 declare global {
@@ -105,6 +107,41 @@ test('a game that no one finished is on the leaderboards with its report', async
   // the report of the game as its last round began
   await expect(una.locator('#resultkicker')).toContainText('Kino der Toten');
   await expect(una.locator('#resultrows tr.mine')).toContainText('Una');
+});
+
+test('a player who left the game is in its report, with what they left with', async ({ server, player }) => {
+  const ivy = await player('Ivy');
+  const jon = await player('Jon');
+  const code = await makeRoom(ivy);
+  await joinRoom(jon, code);
+  await playRoomGame(ivy, jon);
+  server.command(`${code} round 3`);
+  await server.waitFor(/^server: Jon's best on zombie_theater with a party of 2: round 3$/);
+  await jon.evaluate(() => globalThis.standin.leave());
+  await jon.locator('#leave').click();
+  await jon.locator('#askyes').click();
+  // the stand-in's line of him is as it would be a round later: 2400 points, where he had 2300 as round 3 began
+  await server.waitFor(/bo1_lobby: left [0-9.]+:[0-9]+ 2400 1000 41 4 1 1 2$/);
+  server.command(`${code} over 5`);
+  await expect(ivy.locator('#results')).toBeVisible();
+
+  const check = async (page: Page) => {
+    await expect(page.locator('#resultrows tr')).toHaveCount(2);
+    const left = page.locator('#resultrows tr').nth(1);
+    await expect(left).toHaveClass(/\bleft\b/);
+    await expect(left.getByTitle('Left on round 3')).toHaveText('Jon');
+    await expect(left.locator('.stat')).toHaveText(['1,000', '2,400', '41', '4', '1', '1', '2']);
+    await expect(page.locator('#resultrows tr').first()).not.toHaveClass(/\bleft\b/);
+    // the totals are the party's: Ivy's 500, 1500 and 50 with his
+    await expect(page.locator('#resulttotals b')).toContainText(['', '1,500', '3,900', '91']);
+  };
+  await check(ivy);
+  await ivy.locator('#results').screenshot({ path: test.info().outputPath('left.png') });
+  // and from his own row on the leaderboards
+  await jon.locator('#boardsopen').click();
+  await jon.locator('#boardtables button.tile:has(img[src="/maps/zombie_theater/preview"])').click();
+  await expect(jon.locator('#results')).toBeVisible();
+  await check(jon);
 });
 
 test('a player who leaves the end scoreboard sees the report while the game runs on for the others', async (

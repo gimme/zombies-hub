@@ -4,6 +4,8 @@
 // dvar that the script reads and clears:
 //
 //   set steer_down A|B|all   downs every player who is up: of that team of Grief's, or all of them
+//   set steer_earn <name>    gives the player 250 points, which they earned as the level counts it:
+//                            zombies_steer: <name> earned 250
 //   set steer_clear 1        ends the round: none of its zombies are left, nor still to come
 //   set steer_cure <name>    moves the player onto Turned's cure, which they pick up as a player does
 //   set steer_timeup 1       runs Turned's clock out
@@ -54,6 +56,11 @@ steer_watch()
 
 		if ( down != "" )
 			level thread steer_down( down );
+
+		earn = steer_take( "steer_earn" );
+
+		if ( earn != "" )
+			level thread steer_earn( earn );
 
 		if ( steer_take( "steer_clear" ) != "" )
 			level thread steer_clear();
@@ -118,6 +125,20 @@ steer_down( team )
 	}
 
 	printf( "zombies_steer: downed " + n + " of " + team );
+}
+
+steer_earn( name )
+{
+	players = getplayers();
+
+	for ( i = 0; i < players.size; i++ )
+	{
+		if ( tolower( players[i].name ) != tolower( name ) )
+			continue;
+
+		players[i] maps\mp\zombies\_zm_score::add_to_player_score( 250 );
+		printf( "zombies_steer: " + players[i].name + " earned 250" );
+	}
 }
 
 steer_cure( name )

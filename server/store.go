@@ -79,7 +79,7 @@ CREATE TABLE games (
 
 -- The part of each player who was in a game (rooms.go: gameLine): their line of the scoreboard as it last stood, the
 -- round they reached, and when that round began, in seconds from round 1. The lines of the report's scoreboard come
--- first, in its order. gone is 1 on the line of a player who had left by then, which the scoreboard does not have.
+-- first, in its order. gone is 1 on the line of a player who had left by then, with the stats that they left with.
 -- player is the player's id, also when the server has forgotten the player since, and name is the name they had
 -- then. doors is NULL when the game reported none. The players' records are made from these lines: a player's best
 -- round on a map with a party of one size is the highest they reached in such a game.

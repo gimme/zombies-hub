@@ -409,6 +409,7 @@ var t6Own = []string{"main", "players", "demos", "gamesettings", "scripts", "lob
 //	                                                points they earned, the points left to spend, their kills,
 //	                                                headshots, downs, revives and doors bought, and their team in
 //	                                                Grief (1 or 2, else 0). It is printed before "round" and "over".
+//	zombies_lobby: left 1 2100 350 14 2 1 0 0 1     the same line of a player who has left the game, as they left
 //	zombies_lobby: round 5                          a round begins
 //	zombies_lobby: egg 2 0 1                        the map's main quest is done: the side the players took (1
 //	                                                Richtofen's, 2 Maxis's, 0 where the quest has none), then the
@@ -433,6 +434,12 @@ var t6Own = []string{"main", "players", "demos", "gamesettings", "scripts", "lob
 // not from the loading screen of the next game. The level's scripts (maps/mp/zombies/_zm.gsc and its neighbours) keep
 // each of these numbers on the player. They count the doors in the stats they keep of the player. Turned counts no
 // rounds, and its points left to spend are the points it ranks its players by.
+//
+// The game calls the level as a player's client goes, while the player still has their numbers
+// (maps/mp/gametypes_zm/_callbacksetup.gsc: codecallback_playerdisconnect). The script takes the place of the function
+// that the level has for that, takes the player's line, and calls the level's. It prints the line a frame later: the
+// server kicks a player who left the room with a command of the game's remote console (drop), and what the game prints
+// while it runs one is the command's answer, and not in the output that the server reads (game.go: show).
 //
 // Grief has two teams: team 1 is the game's team A (its "axis"), and team 2 is team B ("allies"). A team wins once
 // every player of the other is down and it has lived to the end of that round (maps/mp/zombies/_zm_game_module.gsc:
@@ -546,6 +553,12 @@ init()
 	level thread lobby_egg();
 	level thread lobby_help();
 	level thread lobby_game_over();
+
+	if ( isdefined( level.callbackplayerdisconnect ) )
+	{
+		level.lobby_callbackplayerdisconnect = level.callbackplayerdisconnect;
+		level.callbackplayerdisconnect = ::lobby_disconnect;
+	}
 
 	if ( getdvarint( "zombies_mod_zombiecap" ) > 24 )
 	{
@@ -745,25 +758,41 @@ lobby_team_number( team )
 	return 0;
 }
 
+// The player's line of the scoreboard: "stats" while they are in the game, "left" as they leave it.
+lobby_line( what )
+{
+	doors = 0;
+
+	if ( isdefined( self.pers ) && isdefined( self.pers["doors_purchased"] ) )
+		doors = self.pers["doors_purchased"];
+
+	line = "zombies_lobby: " + what + " " + self getentitynumber();
+	line = line + " " + lobby_number( self.score_total ) + " " + lobby_number( self.score );
+	line = line + " " + lobby_number( self.kills ) + " " + lobby_number( self.headshots );
+	line = line + " " + lobby_number( self.downs ) + " " + lobby_number( self.revives ) + " " + doors;
+	return line + " " + lobby_team_number( self._encounters_team );
+}
+
 lobby_stats()
 {
 	players = getplayers();
 
 	for ( i = 0; i < players.size; i++ )
-	{
-		player = players[i];
-		doors = 0;
+		printf( players[i] lobby_line( "stats" ) );
+}
 
-		if ( isdefined( player.pers ) && isdefined( player.pers["doors_purchased"] ) )
-			doors = player.pers["doors_purchased"];
+// In place of the level's function for a player who leaves the game, which it calls.
+lobby_disconnect()
+{
+	level thread lobby_left( self lobby_line( "left" ) );
+	self [[ level.lobby_callbackplayerdisconnect ]]();
+}
 
-		line = "zombies_lobby: stats " + player getentitynumber();
-		line = line + " " + lobby_number( player.score_total ) + " " + lobby_number( player.score );
-		line = line + " " + lobby_number( player.kills ) + " " + lobby_number( player.headshots );
-		line = line + " " + lobby_number( player.downs ) + " " + lobby_number( player.revives ) + " " + doors;
-		line = line + " " + lobby_team_number( player._encounters_team );
-		printf( line );
-	}
+// Prints the line of a player who leaves, a frame later: what the game prints as it kicks a player is not in its output.
+lobby_left( line )
+{
+	wait 0.05;
+	printf( line );
 }
 
 // The game's team of the player in Grief: "axis" (A, team 1) or "allies" (B, team 2), as the server's config names

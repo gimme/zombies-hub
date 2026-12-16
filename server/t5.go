@@ -225,6 +225,16 @@ func (l *lobby) gameLine(r *room, rg *roomGame, line string) {
 			rg.scored(fields[0], fields[1:])
 		}
 		return // no page shows them yet
+	// A player's line of the scoreboard as their character leaves the game, printed before "out":
+	// "left 127.1.0.4:28960 1250 400 14 3 0 1 2". An engine build from before it says none.
+	case "left":
+		fields := strings.Fields(arg)
+		for _, s := range rg.seats {
+			if len(fields) > 0 && s.local.String() == fields[0] {
+				l.leaves(r, rg, s, fields[1:])
+			}
+		}
+		return // the leaderboards are read when a page opens them
 	// A round begins: "round 5". A game with Starting Round says none before the room's (bo1-zombies/src/server_mp/
 	// sv_lobby_mp.cpp: SV_Lobby_NewRound).
 	case "round":

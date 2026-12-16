@@ -2,6 +2,8 @@
 // record's game.
 //
 // The report has the round that the game reached, how long it lasted, and the scoreboard: a line for each player.
+// Players who left before the end come last, dimmed, with the round they left on in a tooltip on their name. Their
+// stats count like everyone's, in the totals and for the marks and the MVP.
 // The best and the worst of each column are marked, and a stamp names the MVP (scoreboard.ts). A game of Grief or
 // Turned, on a Black Ops II map, has a winner, which the report names: the team that won Grief, or the player who won
 // Turned. Turned counts no rounds.
@@ -71,10 +73,16 @@ export function showResult(result: GameResult): void {
   rows.textContent = '';
   for (const p of result.players) {
     const tr = el('tr', p.id === me.id ? 'mine' : '');
+    tr.classList.toggle('left', !!p.left);
     const who = el('td');
     const player = el('div', 'player');
-    player.append(avatar(p.name, p.avatar, p.id === me.id), p.name);
+    const name = el('span', '', p.name);
+    player.append(avatar(p.name, p.avatar, p.id === me.id), name);
     if (p.id === me.id) player.append(el('span', 'sr', ' (you)'));
+    if (p.left) {
+      name.title = p.leftRound ? 'Left on round ' + p.leftRound : 'Left before the end';
+      player.append(el('span', 'sr', ' (' + name.title.toLowerCase() + ')'));
+    }
     if (p.team) player.append(el('i', '', 'Team ' + p.team));
     if (mvp === p) {
       const stamp = el('span', 'mvp' + (fresh ? ' new' : ''), 'MVP');
