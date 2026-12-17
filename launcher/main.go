@@ -950,6 +950,9 @@ func (la *launcher) play(ctx context.Context, url string, srv *server, solo bool
 			la.tellHas(srv, dir, zones) // which maps the game folder has, for the page to say (launcherapi.Title)
 		}
 	}
+	if err := la.haveDirectX(ctx, srv, play, dir); err != nil {
+		return err
+	}
 	done()
 	srv.setReady(true)
 	la.prepared = true
@@ -1144,7 +1147,9 @@ func (la *launcher) launchPlutonium(ctx context.Context, srv *server, l link, pl
 	if err := la.wineKnowsScreens(); err != nil {
 		return nil, "", err
 	}
-	la.haveDirectX(dir)
+	if err := la.haveDirectX(ctx, srv, play, dir); err != nil {
+		return nil, "", err
+	}
 	g, err := la.start(exe, line, la.plutonium)
 	if err != nil {
 		return nil, "", fmt.Errorf("Plutonium couldn't be started: %v\n\n%s", err, la.plutoniumHint())
@@ -1654,7 +1659,9 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		if err := la.wineKnowsScreens(); err != nil {
 			return err
 		}
-		la.haveDirectX(from)
+		if err := la.haveDirectX(ctx, srv, play, from); err != nil {
+			return err
+		}
 		if g, err = la.start(exe, line, la.plutonium); err != nil {
 			return fmt.Errorf("Plutonium couldn't be started: %v\n\n%s", err, la.plutoniumHint())
 		}

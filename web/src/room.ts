@@ -246,13 +246,12 @@ export function showRoomButton(v: View, room: Room): void {
   readyGets = m.gets || '';
   $('ready').dataset.does = m.disabled ? '' : m.does || '';
   setButton($('ready'), m, m.primary);
-  showNote($('roomnote'), room.map, m, open && !windows && canRun && !pc);
   // The launcher has no window, so the room says what it failed at, and what the player's copy of the game lacks.
   const says = pc ? v.you.launcherFailed || lacks : '';
   if (says) {
-    $('roomnote').textContent = says;
+    sayLinked($('roomnote'), says);
     $('roomnote').classList.remove('hidden');
-  }
+  } else showNote($('roomnote'), room.map, m, open && !windows && canRun && !pc);
   countDown(open && room.startsIn ? room.startsIn : 0, m.label);
   showLaunch(v, room);
 }
@@ -482,6 +481,16 @@ export function site([name, href]: [string, string]): HTMLAnchorElement {
   a.target = '_blank';
   a.rel = 'noopener';
   return a;
+}
+
+/**
+ * Has the line say the text, with each address in it as a link: the launcher names the page that has what a PC lacks
+ * (launcher/directx.go: directXSetup). The line is made again only when the text changes, as a link would lose the
+ * focus, or a click that has begun, to a view that says the same.
+ */
+export function sayLinked(line: HTMLElement, text: string): void {
+  if (line.textContent === text) return;
+  line.replaceChildren(...text.split(/(https:\/\/[^\s,]*[^\s,.])/).map((part, i) => i % 2 ? site([part, part]) : part));
 }
 
 /** Whether the player joins their room's game by hand, on their own PC, as that checkbox says (showPC). */

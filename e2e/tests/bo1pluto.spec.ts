@@ -132,6 +132,27 @@ test.describe('a server that sends game files', () => {
     await expect(ann.locator('#ready')).toHaveText('Download');
     await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'download');
     await expect(ann.locator('#roomnote')).toBeHidden();
+    // A copy of the game from elsewhere, on a PC that lacks what the launcher can't get: the room says what to do, with
+    // the page that has it as a link, which stays the same link while the lobby's views come.
+    const failed = async (text: string) => (await fetch(server.url + '/launcher/files', { method: 'POST',
+      headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '10' }, body: JSON.stringify({ failed: text }),
+    })).status;
+    const setup = 'https://www.microsoft.com/download/details.aspx?id=35';
+    const text = `Black Ops needs files of DirectX that this PC lacks (d3dx9_43.dll). Install DirectX from ${setup}, then press Try again.`;
+    expect(await failed(text)).toBe(200);
+    await expect(ann.locator('#roomnote')).toHaveText(text);
+    await expect(ann.locator('#ready')).toHaveText('Try again');
+    const link = ann.locator('#roomnote a');
+    await expect(link).toHaveText(setup);
+    await expect(link).toHaveAttribute('href', setup);
+    await link.evaluate((a) => { a.dataset.same = '1'; });
+    const bob = await player('Bob');
+    await joinRoom(bob, (await ann.locator('#roomcode').textContent()) || '');
+    await expect(ann.locator('#members')).toContainText('Bob');
+    await expect(link).toHaveAttribute('data-same', '1');
+    await bob.locator('#leave').click();
+    expect(await failed('')).toBe(200);
+    await expect(ann.locator('#roomnote')).toBeHidden();
     expect(await says('zone/Common/zombie_theater.ff')).toBe(200);
     await expect(ann.locator('#members li.mine .badge')).toHaveText('Not ready');
     await expect(ann.locator('#ready')).toHaveText('Need 1 more');

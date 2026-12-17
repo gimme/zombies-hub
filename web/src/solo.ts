@@ -32,7 +32,7 @@ import { showDesc, showMaps } from './mapgrid';
 import { cameTo, hasTitle, lastTitle, mapInfo, mapPicture, soloMapName, t5Maps } from './maps';
 import { showNotice } from './notice';
 import { params } from './params';
-import { inWords, noGame, placeInstall, showInstall, site, type Words } from './room';
+import { inWords, noGame, placeInstall, showInstall, sayLinked, site, type Words } from './room';
 import { served } from './server';
 import { bo1Settings } from './settings';
 import { menuSound } from './sounds';
@@ -216,7 +216,7 @@ function showSoloPC(v: View, of: string): void {
   showSoloMaps(v, of, pc, !says);
   // The launcher has no window, so the page says what it failed at, and where the game is to come from.
   const note = $('solonote');
-  note.textContent = v.you.launcherFailed || lacks;
+  sayLinked(note, v.you.launcherFailed || lacks);
   note.classList.toggle('hidden', !v.you.launcherFailed && !lacks);
   $('settings').classList.add('hidden'); // Black Ops' options
   placeInstall($('soloinstall'));
