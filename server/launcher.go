@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -97,7 +98,9 @@ type sentFiles struct {
 
 // sending returns the game files of a title that the server sends to launchers, or nil when it sends none of the
 // title: it sends no game files (-download-rate), or has none of the title's to send. That is T6's folder, and for T7
-// the folder that has what a player's game needs of it (t7Send).
+// the folder that has what a player's game needs of it (t7Send). It sends a launcher none of T5's: the players of a
+// room that plays it on Plutonium have their own copy of the game. A browser gets that game's files another way
+// (files.go).
 func (h *web) sending(of string) *sentFiles {
 	dir := map[string]string{t6: h.t6Dir, t7: h.t7Send}[of]
 	if !h.downloads || dir == "" {
@@ -227,7 +230,9 @@ func (h *web) launcherFits(w http.ResponseWriter, r *http.Request, of string) bo
 	l.mu.Lock()
 	needs := launcherapi.MinVersionOf(of)
 	if p := l.launcherOf(r); p != nil && p.room != nil {
-		needs = max(needs, launcherapi.MinVersionOf(titleOf(p.room.mapName)))
+		if l.pcRoom(p.room) {
+			needs = max(needs, launcherapi.MinVersionOf(titleOf(p.room.mapName)))
+		}
 	}
 	if err == nil && (version >= needs || version == 0 && h.dev) {
 		l.mu.Unlock()
@@ -324,8 +329,9 @@ func (h *web) serveLauncherCall(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// pcTitle reports whether of is the id of a title that its players play on their own PCs, which a launcher starts.
-func pcTitle(of string) bool { return of == t6 || of == t7 }
+// pcTitle reports whether of is the id of a title that a launcher starts on its player's PC: Black Ops II and III, and
+// Black Ops, which a room may play on Plutonium. Whether a room plays its title there is lobby.pcRoom.
+func pcTitle(of string) bool { return of == t5 || of == t6 || of == t7 }
 
 // serveLauncherStarted answers POST /launcher/started, which a launcher sends as it starts a try, before it looks for
 // a later release of itself (launcher/update.go). Its first call that asks what to play may come a second or more
@@ -640,7 +646,7 @@ func (l *lobby) launcherPlay(p *player) launcherapi.Play {
 	// the zones of each PC title's maps that the server has, each once, in the same order each time
 	for _, name := range l.maps() {
 		of, zone := titleOf(name), pcZone(name)
-		if zone == "" {
+		if zone == "" || of == t5 && !l.onPlutonium(name, true) {
 			continue
 		}
 		if play.Titles == nil {
@@ -652,15 +658,17 @@ func (l *lobby) launcherPlay(p *player) launcherapi.Play {
 			play.Titles[of] = t
 		}
 	}
-	if title := l.t6(); title != nil && title.pluto != nil {
-		play.Plutonium = title.pluto.Revision()
-		if t, ok := play.Titles[t6]; ok {
-			t.Plutonium = play.Plutonium
-			play.Titles[t6] = t
+	if pluto := l.pluto(); pluto != nil {
+		play.Plutonium = pluto.Revision()
+		for _, of := range []string{t5, t6} {
+			if t, ok := play.Titles[of]; ok {
+				t.Plutonium = play.Plutonium
+				play.Titles[of] = t
+			}
 		}
 	}
 	r := p.room
-	if r == nil || !pcTitle(titleOf(r.mapName)) {
+	if !l.pcRoom(r) {
 		return play
 	}
 	play.Room, play.Of, play.Needs = r.code, titleOf(r.mapName), pcZone(r.mapName)
@@ -698,22 +706,30 @@ func (l *lobby) launcherPlay(p *player) launcherapi.Play {
 }
 
 // pcZone returns the game file that the zone of a PC title's map is, by its path in the game's folder, with slashes: a
-// copy of the game has the map when it has this file. It returns "" for a map of no PC title.
-func pcZone(mapName string) string {
-	if zone := t6Zone(mapName); zone != "" {
-		return zone
+// copy of the game has the map when it has this file. It returns "" for a map of no PC title. A map of Black Ops has a
+// zone too, for the rooms that play it on Plutonium.
+func pcZone(mapName string) string { return cmp.Or(t5Zone(mapName), t6Zone(mapName), t7Zone(mapName)) }
+
+// pluto returns the server's copy of Plutonium, which every game on Plutonium runs from, or nil on a server that
+// hosts none there.
+func (l *lobby) pluto() *plutoCopy {
+	if t := l.t6(); t != nil && t.pluto != nil {
+		return t.pluto
 	}
-	return t7Zone(mapName)
+	if t := l.t5(); t != nil && t.plutonium != nil {
+		return t.plutonium.pluto
+	}
+	return nil
 }
 
 // pcJoins returns the password that a player's game joins the PC game rg with. joins is false until their launchers
 // may be sent the game: the server's copy of what the game runs on, Plutonium or BOIII, is up to date for it
-// (t6Prepare, t7Prepare). A launcher matches Plutonium's revision before it starts its player's game.
+// (plutoHome, t7Prepare). A launcher matches Plutonium's revision before it starts its player's game.
 func pcJoins(rg *roomGame) (password string, joins bool) {
 	if rg == nil || rg.g == nil {
 		return "", false
 	}
-	if t := rg.g.t6(); t != nil {
+	if t := rg.g.plutonium(); t != nil {
 		return t.password, t.updated.Load()
 	}
 	if t := rg.g.t7(); t != nil {
@@ -762,7 +778,7 @@ func (l *lobby) launcherReady(p *player) bool {
 	if !l.launcherOpen(p) || !p.launcher.ready {
 		return false
 	}
-	return p.room == nil || !pcTitle(titleOf(p.room.mapName)) || p.launcher.of == titleOf(p.room.mapName)
+	return !l.pcRoom(p.room) || p.launcher.of == titleOf(p.room.mapName)
 }
 
 // launcherDoing returns what p's launcher does now, for the button of p's page: what the launcher last reported, or
@@ -793,7 +809,7 @@ func (l *lobby) launcherGame(p *player) bool {
 	if !l.launcherOpen(p) || !p.launcher.game {
 		return false
 	}
-	return p.room == nil || !pcTitle(titleOf(p.room.mapName)) || p.launcher.of == titleOf(p.room.mapName)
+	return !l.pcRoom(p.room) || p.launcher.of == titleOf(p.room.mapName)
 }
 
 // launcherMaps returns the maps that the game folder of p's launcher has, of the title that the launcher is at, as it
@@ -997,11 +1013,11 @@ func (l *lobby) launcherSweep(p *player) {
 	if p.launcher.held == 0 && !p.launcher.seen.IsZero() && time.Since(p.launcher.seen) >= launcherQuiet {
 		// A launcher rests once its player has been in no room of its games for a while (launcher/main.go: idle). In
 		// such a room, one that goes quiet was closed without a word, as a crash closes it, or lost the server.
-		if r := p.room; r != nil && pcTitle(titleOf(r.mapName)) {
+		if r := p.room; l.pcRoom(r) {
 			log.Printf("server: warning: %s's launcher stopped responding in room %s (closed, or connection lost)",
 				p.asked, r.code)
 		} else {
-			log.Printf("server: %s's launcher stopped responding outside a Black Ops II or III room (idle or closed)",
+			log.Printf("server: %s's launcher stopped responding outside a room that PCs play (idle or closed)",
 				p.asked)
 		}
 		l.launcherGone(p)

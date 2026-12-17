@@ -35,11 +35,13 @@ const t7Files: Record<string, number> = {
   't7-server/UnrankedServer/identities/dedicatedpc/LPC/core_sv_ffotd_tu32_593.ff': 0,
 };
 
-// What the updater serves of Plutonium: what a T6 game needs of it (internal/plutonium: T6).
+// What the updater serves of Plutonium: what a T6 game needs of it, and a T5 one (internal/plutonium: T5, T6).
 const plutonium: Record<string, string> = {
   'bin/plutonium-bootstrapper-win32.exe': 'the bootstrapper',
   'games/t6zm.exe': "T6's Zombies",
   'storage/t6/zone/zm_patch.ff': 'a zone',
+  'games/t5sp.exe': "Black Ops' campaign and Zombies",
+  'storage/t5/raw/scripts/sp/zm_spawn_fix.gsc': "Plutonium's script for Black Ops",
   'storage/demonware/zm/playlists': 'playlists',
 };
 

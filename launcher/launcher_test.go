@@ -322,7 +322,8 @@ func (g *fakeGame) typed() []string {
 var plutoniumFiles = map[string]string{
 	plutonium.Bootstrapper:        "the bootstrapper",
 	"games/t6zm.exe":              "T6's Zombies",
-	"games/t5sp.exe":              "another game",
+	"games/t5sp.exe":              "Black Ops' campaign and Zombies",
+	"games/iw5mp.exe":             "another game",
 	"storage/t6/zone/zm_patch.ff": "a zone",
 }
 
@@ -497,7 +498,7 @@ func TestCommandLine(t *testing.T) {
 		{`D:\Ga"mes`, "Ann", "x", "h:1", ""},
 		{"", "Ann", "x", "h:1", ""},
 	} {
-		if got, err := commandLine(exe, tc.dir, tc.name, tc.password, tc.server); got != tc.want || (err == nil) != (tc.want != "") {
+		if got, err := commandLine(titleT6, exe, tc.dir, tc.name, tc.password, tc.server); got != tc.want || (err == nil) != (tc.want != "") {
 			t.Errorf("%+v: %q, %v", tc, got, err)
 		}
 	}
@@ -584,7 +585,7 @@ func TestPlay(t *testing.T) {
 	}
 	for name, text := range plutoniumFiles {
 		got, err := os.ReadFile(filepath.Join(tl.plutonium, filepath.FromSlash(name)))
-		if needed := name != "games/t5sp.exe"; needed && string(got) != text || !needed && err == nil {
+		if needed := name != "games/iw5mp.exe"; needed && string(got) != text || !needed && err == nil {
 			t.Errorf("Plutonium's %s: %q, %v", name, got, err)
 		}
 	}

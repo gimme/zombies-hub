@@ -1,7 +1,7 @@
 // Command standin stands in for the games in the page tests (e2e/). The server runs it as its wine command (-wine),
 // as "standin <program> <args...>", where the program is what the server runs under Wine: BO1Zombies.exe for a Black
 // Ops room's game (server/t5.go), or Plutonium's bootstrapper with t6zm for a Black Ops II room's game
-// (server/t6.go). It plays the game's part towards the server and the players' clients: it answers the server's
+// (server/t6.go), and with t5sp for a Black Ops room's on Plutonium (server/t5pluto.go). It plays the game's part towards the server and the players' clients: it answers the server's
 // checks, says who is in the game, and reports rounds and game over when a test asks for them on the server's
 // console (zombies-server's stdin: "<room code> <line>").
 //
@@ -24,6 +24,9 @@
 // out-of-band "connect <name>". Remote console lines: status, round <n>, egg (the map's main quest done, with every
 // client in the game), over <n> (the end plays out for a moment, then "exit"), clientkick <slot> (the client's line of
 // the scoreboard as for a Black Ops player who leaves), quit.
+//
+// Black Ops on Plutonium: as Black Ops II, but its config is in storage/t5, and its status lists the clients as that
+// game's does.
 package main
 
 import (
@@ -68,7 +71,9 @@ func main() {
 		os.Exit(1)
 	}
 	if slices.Contains(args, "t6zm") {
-		runT6(conn)
+		runPlutonium(conn, "t6")
+	} else if slices.Contains(args, "t5sp") {
+		runPlutonium(conn, "t5")
 	} else {
 		runT5(conn, args, build(os.Args[1]))
 	}
@@ -221,21 +226,23 @@ func (g *t5Game) console() {
 	}
 }
 
-// ---- Black Ops II ----
+// ---- Black Ops II, and Black Ops on Plutonium ----
 
 type t6Client struct{ address, name string }
 
-func runT6(conn net.PacketConn) {
+// runPlutonium is Plutonium's server of the title of: t6, or t5.
+func runPlutonium(conn net.PacketConn, of string) {
 	// Plutonium's server prints in colour, after its prompt.
 	say := func(text string) { fmt.Printf("\x1b[38;2;243;111;26mPlutonium r1 > \x1b[38;2;255;255;255m%s\n", text) }
-	cfg, err := os.ReadFile(filepath.Join("storage", "t6", "lobby.cfg"))
+	cfg, err := os.ReadFile(filepath.Join("storage", of, "lobby.cfg"))
 	found := regexp.MustCompile(`rcon_password "(\w+)"`).FindSubmatch(cfg)
 	if err != nil || found == nil {
-		fmt.Println("stand-in: no remote console password in storage/t6/lobby.cfg:", err)
+		fmt.Println("stand-in: no remote console password in lobby.cfg of storage/"+of+":", err)
 		os.Exit(1)
 	}
 	password := string(found[1])
-	say(fmt.Sprintf("stand-in: Black Ops II on %s", conn.LocalAddr()))
+	say(fmt.Sprintf("stand-in: %s on %s", map[string]string{"t5": "Black Ops on Plutonium", "t6": "Black Ops II"}[of],
+		conn.LocalAddr()))
 	say("map_rotate...")
 	var clients []t6Client // by slot; a free slot has no address
 	last := 0              // the last round it reported
@@ -279,8 +286,16 @@ func runT6(conn net.PacketConn) {
 			status := "print\nmap: zm_transit\n" +
 				"num score bot ping guid                             name             lastmsg address               qport  rate\n" +
 				"--- ----- --- ---- -------------------------------- ---------------- ------- --------------------- ------ -----\n"
+			if of == "t5" {
+				status = "print\nmap: zombie_theater\n" +
+					"num score ping guid   name            lastmsg address               qport rate\n" +
+					"--- ----- ---- ------ --------------- ------- --------------------- ----- -----\n"
+			}
 			for slot, c := range clients {
-				if c.address != "" {
+				if c.address != "" && of == "t5" {
+					status += fmt.Sprintf("%3d %5d %4d %6s %-15s %7d %-21s %5d %5d\n", slot, 500, 30, "40225",
+						c.name+"^7", 0, c.address, -1234, 25000)
+				} else if c.address != "" {
 					status += fmt.Sprintf("%3d %5d %3d %4d %-32s %-16s %7d %-21s %6d %5d\n", slot, 500, 0, 30, "9240",
 						c.name, 0, c.address, -1234, 25000)
 				}

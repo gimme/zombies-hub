@@ -5,7 +5,7 @@
 // that title and versus alone (room.ts). The leaderboards show the boards of one title at a time: its rounds, or its
 // easter eggs where it has them, of one map or of all its maps (boards.ts). The maps of Grief and Turned have no
 // boards. Nothing here reads the page, so its tests run it as it is (titles.test.ts).
-import type { KindBoards, Leaderboards, MapInfo, Title, TitleBoards } from './api';
+import type { KindBoards, Leaderboards, MapInfo, Room, Title, TitleBoards } from './api';
 
 /** The maps of a title, in the view's order, and of one versus where it is given (versusOf). */
 export const mapsOf = (maps: MapInfo[], of: string, versus?: string): MapInfo[] =>
@@ -52,16 +52,23 @@ export function firstBehind(maps: MapInfo[], defaultMap: string): string {
 }
 
 /**
- * Whether a title's games are played on the players' own PCs, outside the page (server/title.go: inPage): Black Ops
- * II's, on Plutonium, and Black Ops III's, on BOIII. The page needs no map for them, and does not run the engine.
+ * Whether a title's games are always played on the players' own PCs, outside the page (server/title.go: inPage): Black
+ * Ops II's, on Plutonium, and Black Ops III's, on BOIII. The page needs no map for them, and does not run the engine.
  */
 export const ownPC = (of?: string): boolean => of === 't6' || of === 't7';
+
+/**
+ * Whether a room's games are played so (server/title.go: pcRoom): those of such a title, and those of Black Ops where
+ * the room's host picked Plutonium for it.
+ */
+export const roomOnPC = (room: Pick<Room, 'of' | 'plutonium'>): boolean => ownPC(room.of) || !!room.plutonium;
 
 /**
  * What a title of the players' own PCs plays on, by the title's id: its name and its site. The launcher installs it,
  * and the page names it where it says what the launcher does.
  */
 export const CLIENTS: Record<string, [name: string, href: string]> = {
+  t5: ['Plutonium', 'https://plutonium.pw/'],
   t6: ['Plutonium', 'https://plutonium.pw/'],
   t7: ['BOIII', 'https://github.com/Ezz-lol/boiii-free'],
 };

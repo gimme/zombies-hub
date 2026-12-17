@@ -7,6 +7,8 @@
 //   - internal/bo1zombies: the Black Ops engine build. The server downloads it the first time it starts.
 //   - game.go: runs a game, writes its output to a log file, and kills it when it stops answering.
 //   - t6.go: a Black Ops II room's game, on Plutonium. The server downloads Plutonium and keeps it up to date.
+//   - t5pluto.go: a Black Ops room's game on Plutonium, where the room's host picked that over the browser.
+//   - plutonium.go: what those two share.
 //   - t7.go: a Black Ops III room's game, on BOIII, which the server downloads and keeps up to date too.
 //   - relay.go: relays the players' packets to the UDP port of their room's game, which only the server reaches.
 //     Browsers send their packets over WebTransport, and Windows players over UDP.
@@ -190,7 +192,7 @@ func run() int {
 	gameArgs := flag.String("game-args", env("ZOMBIES_GAME_ARGS", ""), "more of the engine's command line, before the arguments after -- (ZOMBIES_GAME_ARGS)")
 	gamePort := flag.Int("game-port", envInt("ZOMBIES_GAME_PORT", 3100), "the first game's UDP port, on 127.0.0.1, which only the server reaches; more games take the ports above it, and none takes one of the ports from 3074 that Plutonium's servers open (ZOMBIES_GAME_PORT)")
 	gameDir := flag.String("game-dir", env("ZOMBIES_GAME_DIR", "/game"), "the game files, a folder for each title the server hosts, at least one: t5, a Black Ops install; t6, a Black Ops II install, which rooms play on Plutonium; t7, a Black Ops III install, which rooms play on BOIII, with Steam's Unranked Dedicated Server of it in t7-server; only read (ZOMBIES_GAME_DIR)")
-	plutoniumDir := flag.String("plutonium-dir", env("ZOMBIES_PLUTONIUM_DIR", ""), "where the server keeps its copy of Plutonium, which it downloads for Black Ops II rooms; empty: plutonium in -data-dir (ZOMBIES_PLUTONIUM_DIR)")
+	plutoniumDir := flag.String("plutonium-dir", env("ZOMBIES_PLUTONIUM_DIR", ""), "where the server keeps its copy of Plutonium, which it downloads for Black Ops II rooms, and for Black Ops rooms that play on it; empty: plutonium in -data-dir (ZOMBIES_PLUTONIUM_DIR)")
 	boiiiDir := flag.String("boiii-dir", env("ZOMBIES_BOIII_DIR", ""), "where the server keeps its copy of BOIII, which it downloads for Black Ops III rooms, and what Steam's server of that game fetched; empty: boiii in -data-dir (ZOMBIES_BOIII_DIR)")
 	fetchT7 := flag.Bool("t7-fetch", false, "fetch what Steam's server of Black Ops III downloads from the game's publisher as it starts, unless the server has it, and end; the image's entrypoint does it before its firewall is up")
 	engineURL := flag.String("engine-url", env("ZOMBIES_ENGINE_URL", ""), "where the server downloads the Black Ops engine from, with {version} replaced by the release's version; empty: the releases of bo1-zombies on GitHub (ZOMBIES_ENGINE_URL)")
@@ -408,22 +410,41 @@ func run() int {
 			return gameOutput(g)
 		}
 	}
-	// T6, when the game files have it. A T6 room's game is Plutonium's server, which the server downloads when the
-	// first T6 game starts. ZOMBIES_PLUTONIUM_URL replaces the address of the manifest of Plutonium's updater, for tests.
-	if len(t6Maps) > 0 {
-		if *plutoniumDir == "" {
-			*plutoniumDir = filepath.Join(*dataDir, "plutonium")
+	// Plutonium, for the rooms of T6, and for those of T5 whose host picks it over the browser (t5pluto.go). Their game
+	// is Plutonium's server, which the server downloads when the first such game starts, with the files of the titles
+	// that it hosts. ZOMBIES_PLUTONIUM_URL replaces the address of the manifest of Plutonium's updater, for tests.
+	if *plutoniumDir == "" {
+		*plutoniumDir = filepath.Join(*dataDir, "plutonium")
+	}
+	pluto := &plutoCopy{Copy: &plutonium.Copy{Dir: *plutoniumDir, URL: env("ZOMBIES_PLUTONIUM_URL", plutonium.Manifest),
+		Client: &http.Client{Timeout: 10 * time.Minute}, State: "zombies-server-files.json", Logf: log.Printf}}
+	if haveT5 {
+		pluto.Needs = append(pluto.Needs, plutonium.T5...)
+		l.t5().plutonium = &t5PlutoTitle{pluto: pluto}
+		l.t5().plutonium.newGame = func(code, mapName string, port, players int, password string) *game {
+			g := &game{
+				name: code, wine: *wine, uid: gameUID, dir: t5Files, logDir: filepath.Join(*dataDir, "logs"),
+				home: filepath.Join(*dataDir, "game", strconv.Itoa(slices.Index(l.gamePorts, port)+1)),
+				ip:   "127.0.0.1", port: port,
+				engine: &t5PlutoGame{newPlutoGame(pluto, mapName, players, l.sizeFor(mapName, true), l.loadTimeout,
+					password)},
+				startTimeout: max(5*time.Minute, *hangTimeout),
+			}
+			if *hangTimeout > 0 {
+				g.quietTimeout = *hangTimeout + 10*time.Second
+			}
+			return gameOutput(g)
 		}
-		pluto := &t6Copy{Copy: &plutonium.Copy{Dir: *plutoniumDir, URL: env("ZOMBIES_PLUTONIUM_URL", plutonium.Manifest),
-			Needs: plutonium.T6, Client: &http.Client{Timeout: 10 * time.Minute}, State: "zombies-server-files.json",
-			Logf: log.Printf}}
+	}
+	if len(t6Maps) > 0 {
+		pluto.Needs = append(pluto.Needs, plutonium.T6...)
 		l.t6().pluto = pluto
 		l.t6().newGame = func(code, mapName string, port, players int, password string, mods []string) *game {
 			g := &game{
 				name: code, wine: *wine, uid: gameUID, dir: t6Files, logDir: filepath.Join(*dataDir, "logs"),
 				home: filepath.Join(*dataDir, "game", strconv.Itoa(slices.Index(l.gamePorts, port)+1)),
 				ip:   "127.0.0.1", port: port,
-				engine:       newT6Game(pluto, mapName, players, l.sizeFor(mapName), l.loadTimeout, password, mods),
+				engine:       newT6Game(pluto, mapName, players, l.sizeFor(mapName, false), l.loadTimeout, password, mods),
 				startTimeout: max(5*time.Minute, *hangTimeout),
 			}
 			if *hangTimeout > 0 {
@@ -436,7 +457,7 @@ func run() int {
 		l.t7().copy = t7Boiii
 		l.t7().newGame = func(code, mapName string, port, players int, password string, mods []string) *game {
 			home := filepath.Join(*dataDir, "game", strconv.Itoa(slices.Index(l.gamePorts, port)+1))
-			return newT7(code, mapName, home, port, l.sizeFor(mapName), password, mods)
+			return newT7(code, mapName, home, port, l.sizeFor(mapName, false), password, mods)
 		}
 		// Steam's server has what it downloads from the entrypoint's run, before the image's firewall was up
 		// (-t7-fetch). A server that runs without the entrypoint fetches it now, and its rooms play Black Ops III
@@ -575,6 +596,8 @@ func run() int {
 		strings.Join(l.maps(), ", "))
 	if haveT5 {
 		log.Printf("server: Black Ops: engine %s (build %s)", eng.Version, eng.Build)
+		log.Printf("server: Black Ops rooms can play on Plutonium instead (%s); players need launcher version %d or later",
+			*plutoniumDir, launcherapi.MinVersionOf(t5))
 	}
 	if len(t6Maps) > 0 {
 		takes := fmt.Sprintf("version %d or later", launcherapi.MinVersion)
@@ -587,9 +610,7 @@ func run() int {
 		log.Printf("server: Black Ops III runs on BOIII (%s); players need launcher version %d or later", *boiiiDir,
 			launcherapi.MinVersionOf(t7))
 	}
-	if len(t6Maps) > 0 || len(t7Maps) > 0 {
-		log.Printf("server: launcher releases: %s", launcherapi.Releases)
-	}
+	log.Printf("server: launcher releases: %s", launcherapi.Releases)
 	if gameUID != 0 {
 		log.Printf("server: games run as user %d, server as user %d", gameUID, os.Getuid())
 	} else {

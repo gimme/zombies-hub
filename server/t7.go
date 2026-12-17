@@ -245,7 +245,7 @@ func t7Installed(dir, server string) []string {
 // t7Copy is the server's copy of BOIII (boiii.Copy, in -boiii-dir), as the T7 games share it, and with it the
 // fastfiles that Steam's server fetched (t7Fetch), in the copy's folder lpc (lpc). Every game runs from the copy: its home
 // links to the copy's program, and the games' user has a link to its data. So the copy changes only while no game
-// runs from it, as the server's copy of Plutonium does (t6Copy).
+// runs from it, as the server's copy of Plutonium does (plutoCopy).
 type t7Copy struct {
 	*boiii.Copy
 	exe string // the program of Steam's server, where it is (t7Exe): the fetched fastfiles are for its build (lpc)

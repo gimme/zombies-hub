@@ -81,11 +81,12 @@ func pcWord(packet []byte) (word, rest []byte, oob bool) {
 // pcConnect reports whether a PC client's packet is its connect, the packet that takes the client a slot in the game
 // (t6.go: the order the players join in). name is the name the client plays under, from the packet's userinfo
 // (connect "\protocol\2089\name\Ann\..."), or "" when the userinfo has none. The userinfo is what the packet has in
-// quotes, or else all that follows the word.
-func pcConnect(packet []byte) (name string, ok bool) {
+// quotes, or else all that follows the word. qport is the number that the client's program picked as it started, which
+// tells one run of a player's game from the next (lobby.pcBack), or "".
+func pcConnect(packet []byte) (name, qport string, ok bool) {
 	word, rest, oob := pcWord(packet)
 	if !oob || !bytes.EqualFold(word, []byte("connect")) {
-		return "", false
+		return "", "", false
 	}
 	info := strings.TrimSpace(string(rest))
 	if _, quoted, found := strings.Cut(info, `"`); found {
@@ -93,11 +94,14 @@ func pcConnect(packet []byte) (name string, ok bool) {
 	}
 	parts := strings.Split(strings.TrimPrefix(info, `\`), `\`)
 	for i := 0; i+1 < len(parts); i += 2 {
-		if strings.EqualFold(parts[i], "name") {
-			return strings.TrimSpace(parts[i+1]), true
+		switch {
+		case strings.EqualFold(parts[i], "name") && name == "":
+			name = strings.TrimSpace(parts[i+1])
+		case strings.EqualFold(parts[i], "qport") && qport == "":
+			qport = strings.TrimSpace(parts[i+1])
 		}
 	}
-	return "", true
+	return name, qport, true
 }
 
 // playerFilter decides which of a player's packets go on to their game. It passes the packets that a client sends

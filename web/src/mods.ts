@@ -6,10 +6,10 @@ import type { Mod } from './api';
 
 /**
  * The mods that a room's games can have: those of the room's title (of), but for the ones that leave out the versus
- * of its map (server/mods.go: mod.can).
+ * of its map, and none in a room that plays Black Ops on Plutonium (server/mods.go: mod.can).
  */
-export const modsOf = (mods: Mod[], of: string, versus: string): Mod[] =>
-  mods.filter((m) => m.titles.includes(of) && !(m.not || []).includes(versus));
+export const modsOf = (mods: Mod[], of: string, versus: string, plutonium = false): Mod[] =>
+  (plutonium ? [] : mods.filter((m) => m.titles.includes(of) && !(m.not || []).includes(versus)));
 
 /** What a room has a mod at: whether it is on, or the value of a mod with options. on is the room's mods. */
 export function modValue(on: string[], mod: Mod): boolean | number {

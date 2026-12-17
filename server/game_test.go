@@ -29,7 +29,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 	watchEvery = 50 * time.Millisecond // a second in the server: the tests wait on it
-	t6Gap = 10 * time.Millisecond      // a tenth of a second in the server, well within watchEvery as there
+	plutoGap = 10 * time.Millisecond   // a tenth of a second in the server, well within watchEvery as there
 	os.Exit(m.Run())
 }
 
@@ -44,7 +44,7 @@ func fakeGame(mode string) {
 			port = os.Args[i+1]
 		}
 	}
-	if slices.Contains(os.Args, "t6zm") {
+	if slices.Contains(os.Args, "t6zm") || slices.Contains(os.Args, "t5sp") {
 		fakeT6(port)
 		return
 	}

@@ -441,15 +441,24 @@ func (r *relay) newPCRoute(packet []byte, from *net.UDPAddr) *route {
 // connect, while it is not the client's turn to join (lobby.pcTurn). The relay keeps the last connect that waits and
 // passes it on when the turn comes (letIn), so the client does not wait for the next one it sends. A client sends its
 // connect every 3 seconds until the game answers, and waits far longer than any turn takes (t6.go: the order the
-// players join in). The connect of a client that the game has accepted goes on at once.
+// players join in). The connect of a client that the game has accepted goes on at once, unless it is of another run of
+// the player's game than the one that the game accepted, and the game has that one still (lobby.pcBack).
 func (r *relay) holds(rt *route, packet []byte) bool {
-	name, connect := pcConnect(packet)
-	if !connect || rt.taken.Load() {
+	name, qport, connect := pcConnect(packet)
+	if !connect {
+		return false
+	}
+	back := r.lobby.pcBack(rt.local, qport)
+	if rt.taken.Load() && !back {
 		return false
 	}
 	now := time.Now()
 	r.mu.Lock()
 	rt.asked = now
+	if back {
+		rt.taken.Store(false)
+		rt.passed = time.Time{}
+	}
 	r.mu.Unlock()
 	turn, who := r.lobby.pcTurn(rt.local, name) // takes the lobby's lock, which is taken before the relay's
 	if who == "" {
@@ -457,6 +466,10 @@ func (r *relay) holds(rt *route, packet []byte) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if back { // whoever's turn it is: the game drops the player's last client first
+		rt.held = slices.Clone(packet)
+		return true
+	}
 	if turn {
 		if rt.held != nil {
 			log.Printf("relay: %s can join now: it is their turn", who)
@@ -490,7 +503,7 @@ func (r *relay) letIn() {
 	r.mu.Unlock()
 	for _, rt := range waiting {
 		r.mu.Lock()
-		name, _ := pcConnect(rt.held)
+		name, qport, _ := pcConnect(rt.held)
 		gone := rt.held != nil && time.Since(rt.asked) >= r.asks
 		if gone {
 			rt.held = nil
@@ -498,6 +511,9 @@ func (r *relay) letIn() {
 		r.mu.Unlock()
 		if gone {
 			log.Printf("relay: %s stopped trying to join while waiting for their turn", rt.who)
+			continue
+		}
+		if r.lobby.pcBack(rt.local, qport) {
 			continue
 		}
 		turn, who := r.lobby.pcTurn(rt.local, name)

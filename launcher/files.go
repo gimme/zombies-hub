@@ -291,7 +291,7 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 	}
 	if !got {
 		la.say("%s: the game files this PC downloaded, in %s", t.name, dir)
-	} else if setup := filepath.Join(dir, "redist", "DirectX", "DXSETUP.exe"); first && t == titleT6 && isFile(setup) {
+	} else if setup := filepath.Join(dir, "redist", "DirectX", "DXSETUP.exe"); first && t.onPlutonium() && isFile(setup) {
 		la.say("")
 		la.say("Should the game say a file is missing as it starts (d3dx9_43.dll, XINPUT1_3.dll, MSVCR100.dll): it needs")
 		la.say("DirectX's and Visual C++'s libraries, which these two of the game's own programs install, once:")

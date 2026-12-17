@@ -55,7 +55,7 @@ func TestRoomMods(t *testing.T) {
 	// a call that is refused changes nothing else it asked for
 	private := true
 	l.mu.Lock()
-	err := l.setRoom(l.playerOf(ann.Token), "", nil, "", &private, &[]string{"nosuchmod"}, 0)
+	err := l.setRoom(l.playerOf(ann.Token), "", nil, "", nil, &private, &[]string{"nosuchmod"}, 0)
 	l.mu.Unlock()
 	if v := l.viewOf(ann.Token); err == nil || v.Room.Private {
 		t.Errorf("visibility and a mod that isn't: %v, private %v", err, v.Room.Private)
@@ -158,10 +158,10 @@ func TestModOptions(t *testing.T) {
 // A title's games have the mods that are for it: Black Ops II has no mod of Grief, which is a mode of its own there.
 func TestModsOfTitle(t *testing.T) {
 	on := []string{"uniquewallweapons", "grief", "zombiecap=32"}
-	if kept, not := modsOf("zombie_theater", on); !slices.Equal(kept, on) || not != nil {
+	if kept, not := modsOf("zombie_theater", false, on); !slices.Equal(kept, on) || not != nil {
 		t.Errorf("the mods of a T5 game: %v, without %+v", kept, not)
 	}
-	if kept, not := modsOf("zm_standard_town", on); !slices.Equal(kept, []string{"uniquewallweapons", "zombiecap=32"}) ||
+	if kept, not := modsOf("zm_standard_town", false, on); !slices.Equal(kept, []string{"uniquewallweapons", "zombiecap=32"}) ||
 		not == nil || not.Name != "Grief" {
 		t.Errorf("the mods of a T6 game: %v, without %+v", kept, not)
 	}
@@ -205,7 +205,7 @@ func TestStartingRound(t *testing.T) {
 		"zm_classic_tomb": on, "zm_standard_town": on, "zm_grief_town": on, "zombie_theater": on,
 		"zm_cleansed_diner": {"uniquewallweapons"}, "zm_zod": {"startround=20"},
 	} {
-		kept, not := modsOf(mapName, on)
+		kept, not := modsOf(mapName, false, on)
 		if !slices.Equal(kept, want) || (not == nil) != (len(kept) == len(on)) {
 			t.Errorf("the mods of a game on %s: %v, without %+v", mapName, kept, not)
 		}

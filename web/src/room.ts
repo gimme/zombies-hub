@@ -40,7 +40,7 @@ import { modNames, modOn, modsOf, modValue } from './mods';
 import { mayLeaveGame } from './question';
 import { bo1Settings } from './settings';
 import { store } from './storage';
-import { bytesText, CLIENTS, mapsOf, ownPC, titleName, versusesOf, versusOf } from './titles';
+import { bytesText, CLIENTS, mapsOf, roomOnPC, titleName, versusesOf, versusOf } from './titles';
 import {
   launcherDownloads, launcherHere, launcherMacLine, launcherMissed, launcherOn, launcherOpens, launcherSays,
   launcherSeen, launcherSetup, launcherStep, onMac, onWindows, openLauncher, t6Console, t7Console,
@@ -81,6 +81,7 @@ export function showRoom(v: View, room: Room): void {
   showDesc($('mapdesc'), map.desc || '');
   showRoomTitle(v, room, open);
   showRoomVersus(v, room, open);
+  showRoomPlaysOn(room, open);
   showRoomMaps(v, room);
   // Whether the room is private: a switch for the host, and a badge for the others.
   $('visibility').classList.toggle('hidden', !room.host);
@@ -88,8 +89,8 @@ export function showRoom(v: View, room: Room): void {
   $('vistext').classList.toggle('hidden', room.host);
   showOnOff($('vistext'), room.private);
   showRoomSize(v, room);
-  // The room's mods are those that the games of its title and versus can have.
-  showRoomMods(modsOf(v.mods, room.of, versusOf(map)), room, open);
+  // The room's mods are those that the games of its title and versus can have, on what it plays them on.
+  showRoomMods(modsOf(v.mods, room.of, versusOf(map), room.plutonium), room, open);
   showPC(v, room);
 
   // The list has a row for each seat of the room, with an empty row for each seat that no one has. The list, and
@@ -115,9 +116,9 @@ export function showRoom(v: View, room: Room): void {
   showRoomButton(v, room);
   // The host can end a game that no one plays, whose characters wait for players who may not come back.
   $('endgame').classList.toggle('hidden', !room.canEnd);
-  // Black Ops' options menu, in a room on a Black Ops map. A browser without a private file system has no menu
-  // (settings.ts: available).
-  $('roomsettings').classList.toggle('hidden', room.of !== 't5' || !bo1Settings.available);
+  // Black Ops' options menu, in a room that plays Black Ops in the browser: on Plutonium the game has settings of its
+  // own. A browser without a private file system has no menu (settings.ts: available).
+  $('roomsettings').classList.toggle('hidden', room.of !== 't5' || roomOnPC(room) || !bo1Settings.available);
   $('roomstate').textContent = elsewhere && lockElsewhere ? 'Your game is open in another tab.' : '';
 }
 
@@ -132,7 +133,7 @@ function memberRow(m: Member, room: Room, open: boolean): HTMLLIElement {
   // A member has a team in a room with Grief on, or on a map of Grief (server/mods.go: teamOf). On Windows says that
   // they play a Black Ops game in the Windows client and not in their page. Every player of a Black Ops II or Black
   // Ops III game plays it outside their page, on Windows or on a Mac, so the room says it of none.
-  const what = [m.team && 'Team ' + m.team, m.host && 'Host', m.windows && !ownPC(room.of) && 'On Windows',
+  const what = [m.team && 'Team ' + m.team, m.host && 'Host', m.windows && !roomOnPC(room) && 'On Windows',
     m.away && 'Away'].filter(Boolean).join(' · ');
   const line = el('div', 'line');
   line.append(name);
@@ -149,7 +150,7 @@ function memberRow(m: Member, room: Room, open: boolean): HTMLLIElement {
   const badge = el('span', 'badge');
   // The launcher of a player of a game on their own PC may download the game files while the room's game already
   // waits for them.
-  const downloads = ownPC(room.of) && !!m.downloading;
+  const downloads = roomOnPC(room) && !!m.downloading;
   if (mine && room.left) { // their character is gone from the game
     badge.classList.add('off');
     badgeSay(badge, 'Out of game');
@@ -162,7 +163,7 @@ function memberRow(m: Member, room: Room, open: boolean): HTMLLIElement {
   }
   li.append(avatar(m.name, m.avatar, mine, m.place), who, badge);
   // How far their download is, as a bar along the row.
-  if ((open || ownPC(room.of)) && m.got && m.got > 0) {
+  if ((open || roomOnPC(room)) && m.got && m.got > 0) {
     const got = el('span', 'got');
     got.style.width = (m.got * 100).toFixed(1) + '%';
     li.append(got);
@@ -183,9 +184,10 @@ export let readyGets = '';
 export function showRoomButton(v: View, room: Room): void {
   const open = room.state === 'open';
   const windows = onWindows();
-  // The game of a Black Ops II room is played by the player's own Plutonium, and that of a Black Ops III room by
-  // their own BOIII. The page needs no map for it, and does not run the engine.
-  const pc = ownPC(room.of);
+  // The game of a Black Ops II room is played by the player's own Plutonium, as that of a Black Ops room is whose host
+  // picked it, and that of a Black Ops III room by their own BOIII. The page needs no map for it, and does not run the
+  // engine.
+  const pc = roomOnPC(room);
   const game = titleName(v.titles, room.of);
   let m: RoomButton;
   let lacks = ''; // what the line under the button says of a player's copy of the game that lacks the room's map
@@ -295,7 +297,7 @@ function missingBytes(v: View, room: Room): number {
  */
 function showLaunch(v: View, room: Room): void {
   const b = $('launchgame');
-  const shows = ownPC(room.of) && launcherOn() && !handOn();
+  const shows = roomOnPC(room) && launcherOn() && !handOn();
   b.classList.toggle('hidden', !shows);
   if (!shows) return;
   const mine = room.members.find((x) => x.id === me.id);
@@ -326,7 +328,7 @@ function gameButton(v: View, room: Room): RoomButton {
   // no one else until the game has ended (server/rooms.go: start, join). So no game begins without a member, and a
   // view that says otherwise offers nothing.
   if (!room.seat) return said('Game in progress');
-  if (!ownPC(room.of)) {
+  if (!roomOnPC(room)) {
     // Another tab of the player's plays the game, or did until it closed. The button moves the game to this tab.
     if (room.join && otherTab && !started && !onWindows()) {
       return { label: lockElsewhere ? 'Play here' : 'Rejoin', does: 'here', primary: true };
@@ -351,8 +353,8 @@ function gameButton(v: View, room: Room): RoomButton {
 }
 
 /**
- * Draws the box of a room on a map of a game of the players' own PCs, Black Ops II or III. Nothing opens the
- * launcher but the room's button. The box has the
+ * Draws the box of a room whose game the players' own PCs play: Black Ops II or III, or Black Ops on Plutonium. Nothing
+ * opens the launcher but the room's button. The box has the
  * line that installs the launcher, and the line that joins by hand. The line that installs the launcher is there in a
  * browser that has never seen a launcher of the player's run, after a click of the room's button that started no
  * launcher (windows.ts: launcherMissed), and when the server refused the player's launcher as too old. That launcher
@@ -361,7 +363,7 @@ function gameButton(v: View, room: Room): RoomButton {
  */
 export function showPC(v: View, room: Room): void {
   const box = $('pcbox');
-  const pc = ownPC(room.of);
+  const pc = roomOnPC(room);
   box.classList.toggle('hidden', !pc);
   if (!pc) return;
   if (v.you.launcher) launcherSeen(v.you);
@@ -449,6 +451,7 @@ const aboutPC = (of: string): Words => ['Zombies Launcher is a small program tha
 let installOf = 't6'; // the game that what installs the launcher was last drawn for (showInstall)
 // How to get to the console that the line that joins by hand is for (showPC), by the game.
 const BY_HAND: Record<string, Words> = {
+  t5: ['In the console of Black Ops Zombies, started by Plutonium in LAN mode:'],
   t6: ['In the console of Black Ops II Zombies, started by Plutonium in LAN mode:'],
   t7: ['Start Black Ops III with ', ['BOIII', 'https://github.com/Ezz-lol/boiii-free/releases/latest'],
     " (its boiii.exe goes in the game's folder). Once the room's game is up, type this in the game's console:"],
@@ -539,8 +542,11 @@ function settingRow<V extends number | string>(row: HTMLElement, badge: HTMLElem
 // off, or a mod with options to one of them. The others see how the mods are set. Everyone is told without opening
 // the tab: the tab counts the mods that are on, and the line above the room's button names them, or says None. A
 // click on the line opens the tab. The tab's rows are made again only when the mods change, or who may set them, so
-// that a control keeps the focus as it is set.
+// that a control keeps the focus as it is set. A room whose games can have no mod, as one that plays Black Ops on
+// Plutonium, has no such tab.
 function showRoomMods(mods: Mod[], room: Room, open: boolean): void {
+  $('tabmods').classList.toggle('hidden', !mods.length);
+  if (!mods.length && $('tabmods').getAttribute('aria-selected') === 'true') showRoomTab(false);
   const on = room.mods || [];
   const names = modNames(mods, on);
   const count = $('modcount');
@@ -690,6 +696,24 @@ function showRoomVersus(v: View, room: Room, open: boolean): void {
   badgeSay($('versustext'), now ? now.name : '');
 }
 
+// What the room plays Black Ops on, in the Settings tab of a room of that game: the browser, or Plutonium on the
+// players' own PCs (server/t5pluto.go). The host picks it while the room has no game, as they pick the map: everyone has
+// to be ready again. The others see it, and the row says what it means for them (settingRow).
+const PLAYS_ON = [
+  { value: 0, label: 'Browser', desc: 'Everyone plays in their browser.' },
+  { value: 1, label: 'Plutonium', desc: 'Everyone plays their own copy of Black Ops, on their PC. Up to 4 players, no mods.' },
+];
+
+function showRoomPlaysOn(room: Room, open: boolean): void {
+  const options = { name: 'Plays on', options: room.canPlutonium ? PLAYS_ON : [] };
+  const box = settingRow($('playsonsetting'), $('playsontext'), room.host, options, (on) => ({ plutonium: !!on }));
+  for (const b of box.querySelectorAll('button')) b.disabled = !open;
+  const now = PLAYS_ON[room.plutonium ? 1 : 0];
+  optionShow(box, now.value);
+  $('playsondesc').textContent = now.desc;
+  badgeSay($('playsontext'), now.label);
+}
+
 /**
  * Draws the room's grid of maps: those of the room's game and versus. Each has the pictures of the players who
  * suggest it on it. While the room's game runs, none can be picked.
@@ -697,7 +721,7 @@ function showRoomVersus(v: View, room: Room, open: boolean): void {
 export function showRoomMaps(v: View, room: Room): void {
   const grid = $('mapgrid');
   const maps = mapsOf(v.maps, room.of, versusOf(mapInfo(room.map)));
-  showMaps(grid, maps, room.map, pickRoomMap, !onWindows(), room.state !== 'open');
+  showMaps(grid, maps, room.map, pickRoomMap, !onWindows() && !roomOnPC(room), room.state !== 'open');
   maps.forEach((m, i) => {
     const b = grid.children[i];
     b.querySelector('.marks')?.remove();

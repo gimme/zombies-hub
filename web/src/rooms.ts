@@ -3,8 +3,9 @@
 // A room takes players while it has no game running and has a seat free. Its host sets how many seats it has. A
 // private room comes without its code (server/rooms.go: roomItem), and is joined by its code alone. A room that was
 // just made is joined like any other, but its line does not show its code yet: its maker may be making it private.
-// On a server that hosts two games, a room's line says its game first. A room's map has its mode after its name,
-// where the map has one: Town is a map of Survival and one of Grief.
+// On a server that hosts two games, a room's line says its game first. The line of a room that plays Black Ops on
+// Plutonium says that too, whatever the server hosts: its players need the game on their PC. A room's map has its mode
+// after its name, where the map has one: Town is a map of Survival and one of Grief.
 import type { View } from './api';
 import { $, el } from './dom';
 import { act, offline } from './lobby';
@@ -22,7 +23,8 @@ export function showRooms(v: View): void {
     const map = mapInfo(r.map);
     text.append(el('div', 'title', mapLabel(map)));
     const game = v.titles.length > 1 ? titleName(v.titles, r.of) : '';
-    const sub = el('div', 'sub', (game ? game + ' · ' : '') + r.host + '\'s room');
+    const on = r.plutonium ? 'Plutonium' : '';
+    const sub = el('div', 'sub', [game, on, r.host + '\'s room'].filter(Boolean).join(' · '));
     if (!r.private && !r.new) sub.append(' · ', el('span', 'mono', r.code));
     // The room's games have mods. The tag says so before a player joins, and its tooltip names them.
     if (r.mods && r.mods.length) {

@@ -11,7 +11,8 @@
 # of its own: on 8 cores, four keep them busy, and six at a time overload them. A run of long, or of bigsquad, runs
 # one test at a time: bigsquad's six browsers need the machine to themselves (ZOMBIES_TEST_PLAYERS: 5 to 8 of them).
 # So does a run of bo2, or of one of its tests: Black Ops II's players draw on the CPU (docker/t6-player.sh), two to
-# three cores each. bo2's tests need Black Ops II's game files too (ZOMBIES_T6), and are skipped without them.
+# three cores each. bo2's tests need Black Ops II's game files too (ZOMBIES_T6), and are skipped without them, but for
+# bo1coop, which plays Black Ops on Plutonium.
 # bo3's tests need Black Ops III's game files and Steam's dedicated server of it (ZOMBIES_T7, ZOMBIES_T7_SERVER), and
 # are skipped without them. They have no player of that game: a room's game starts, and no one joins it.
 #

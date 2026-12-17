@@ -155,6 +155,8 @@ export interface RoomItem {
   map: string;
   /** The title of its map, as Room has it. */
   of: string;
+  /** It plays Black Ops on Plutonium, as Room has it. */
+  plutonium?: boolean;
   mods?: string[];
   host: string;
   players: number;
@@ -166,8 +168,12 @@ export interface RoomItem {
 export interface Room {
   code: string;
   map: string;
-  /** The title of its map. A page can't play a t6 or a t7 room's game (titles.ts: ownPC). */
+  /** The title of its map. A page can't play a t6 or a t7 room's game (titles.ts: roomOnPC). */
   of: string;
+  /** It plays Black Ops (t5) on Plutonium, where the browser plays it otherwise. A page can't play its game either. */
+  plutonium?: boolean;
+  /** Its host may pick between the two: in a room of Black Ops. */
+  canPlutonium?: boolean;
   private: boolean;
   size: number;
   /** The largest size its host may set on its map: more on a map of Grief. */
@@ -185,6 +191,8 @@ export interface Room {
   canEnd?: boolean;
   result?: GameResult;
   t6?: { up: boolean; password?: string; name: string };
+  /** What t6 is, in a room that plays Black Ops on Plutonium. */
+  t5?: { up: boolean; password?: string; name: string };
   up?: boolean;
   password?: string;
 }

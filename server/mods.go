@@ -13,7 +13,8 @@ import (
 // (dvar, modArgs), and the engine implements it. In a Black Ops II game it is a dvar in the game's config, and the
 // server's script implements it (t6.go: t6ModDvar, t6Script). Starting Round is the game's own there and in Black Ops
 // III: a Black Ops II game's settings have it (t6Prepare), and in a Black Ops III game the server's script sets it,
-// from a dvar in the game's config (t7Prepare, t7Script). It is the one mod of a Black Ops III game.
+// from a dvar in the game's config (t7Prepare, t7Script). It is the one mod of a Black Ops III game. A room that plays
+// Black Ops on Plutonium (t5pluto.go) has no mods: the engine, which implements that game's, does not run there.
 type mod struct {
 	ID      string      `json:"id"`
 	Name    string      `json:"name"`
@@ -58,18 +59,19 @@ var modList = []mod{
 }
 
 // can reports whether a game on the map can have the mod: the map's title is one of the mod's, and the map's versus
-// is none that the mod leaves out (Not).
-func (m mod) can(mapName string) bool {
-	return slices.Contains(m.Titles, titleOf(mapName)) && !slices.Contains(m.Not, versusOf(mapName))
+// is none that the mod leaves out (Not). t5Pluto is set for a room that plays Black Ops on Plutonium
+// (lobby.onPlutonium), whose games can have none.
+func (m mod) can(mapName string, t5Pluto bool) bool {
+	return !t5Pluto && slices.Contains(m.Titles, titleOf(mapName)) && !slices.Contains(m.Not, versusOf(mapName))
 }
 
 // modsOf returns those of the mods in on, as modsNamed returns them, that a game on the map can have, and the first
 // mod that it can't have, or nil.
-func modsOf(mapName string, on []string) (kept []string, not *mod) {
+func modsOf(mapName string, t5Pluto bool, on []string) (kept []string, not *mod) {
 	for _, name := range on {
 		id, _, _ := strings.Cut(name, "=")
 		m := &modList[slices.IndexFunc(modList, func(m mod) bool { return m.ID == id })]
-		if m.can(mapName) {
+		if m.can(mapName, t5Pluto) {
 			kept = append(kept, name)
 		} else if not == nil {
 			not = m

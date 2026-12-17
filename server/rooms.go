@@ -76,7 +76,8 @@ const defaultRoomSize = 4
 //
 // A room on a Black Ops II map (a T6 map: mapEntry.of) has Plutonium's server for its game. Its players join that
 // game from their own copy of Black Ops II, not in their page (t6.go). Everything else works as described above,
-// except for what t6.go describes. A room on a Black Ops III map is the same, on BOIII (t7.go).
+// except for what t6.go describes. A room on a Black Ops III map is the same, on BOIII (t7.go). So is a room on a Black
+// Ops map whose host picked Plutonium over the browser (room.plutonium, t5pluto.go).
 //
 // Such a room is open again from its game's game over, and not from when the game has quit (gameOver). The game's end
 // takes 20 seconds to play out on the players' PCs, and they can be ready for the next game meanwhile. The game that
@@ -107,11 +108,12 @@ const defaultRoomSize = 4
 //	                    a map of that game (titleMap).
 //	POST /lobby/join    {"room"}: joins a room by its code
 //	POST /lobby/leave   {}
-//	POST /lobby/room    {"title", "versus", "map", "private", "mods", "size"}: the host picks the room's game by its
-//	                    title ("t6"), and the room goes to a map of it (titleMap); or picks how its players play
-//	                    against each other ("versus": "" for co-op, "grief" or "turned"), and the room goes to a map of
-//	                    that (versusMap); or picks the room's map (one the server has); makes the room private or
-//	                    public, sets the mods of its games (mods.go), or sets how many players it takes
+//	POST /lobby/room    {"title", "versus", "map", "plutonium", "private", "mods", "size"}: the host picks the room's
+//	                    game by its title ("t6"), and the room goes to a map of it (titleMap); or picks how its
+//	                    players play against each other ("versus": "" for co-op, "grief" or "turned"), and the room
+//	                    goes to a map of that (versusMap); or picks the room's map (one the server has); makes the
+//	                    room private or public, sets the mods of its games (mods.go), or sets how many players it
+//	                    takes; or picks whether a room of Black Ops plays on Plutonium or in the browser ("plutonium")
 //	POST /lobby/mark    {"map"}: a player who isn't the host suggests a map of the room's game for its next game, or
 //	                    none with ""
 //	POST /lobby/files   {"map", "done", "running", "got", "need"}: reports which game files of a map the player's
@@ -336,12 +338,15 @@ type room struct {
 	// had is the map it last had of each title, by the title's id. It goes back to that map when its host picks the
 	// title again (titleMap). It never says the room's title: the room's map does.
 	had map[string]string
+	// plutonium is set when its host picked Plutonium over the browser for Black Ops (t5pluto.go). It counts while the
+	// room's map is of that game (lobby.plays), and the room keeps it while it plays another.
+	plutonium bool
 }
 
 // roomGame is a room's game, from its start until it ends.
 type roomGame struct {
 	g      *game
-	title  title              // the title of the room's map
+	title  title              // the title of the room's map, as the room plays it (lobby.plays)
 	cancel context.CancelFunc // stops it
 	port   int
 	seats  []*seat
@@ -590,6 +595,11 @@ type seat struct {
 	// (launcherPlay). knocked is when a game from their address first got the seat (pcSeat). Until then, their game
 	// is on its way (pcWaits).
 	sent, knocked time.Time
+	// qport and quiet are, in a game of Black Ops on Plutonium, what the game's status last said of the client in slot
+	// (pcClient), and kicked is when the server last had the game kick it because its player is back (pcBack).
+	qport  string
+	quiet  time.Duration
+	kicked time.Time
 }
 
 // lost reports whether the seat's character is gone for good, so that its player can't take it back. That is the case
@@ -870,6 +880,8 @@ type roomItem struct {
 	Players int      `json:"players"`
 	Size    int      `json:"size"` // the number of players it takes (room.size)
 	State   string   `json:"state"`
+	// Plutonium is set on a room that plays Black Ops on Plutonium, as in roomView.
+	Plutonium bool `json:"plutonium,omitempty"`
 }
 
 type roomView struct {
@@ -897,16 +909,23 @@ type roomView struct {
 	T6 *pcView `json:"t6,omitempty"`
 	// T7 is the same in a T7 room: what the player's own game needs to join the room's game (t7.go).
 	T7 *pcView `json:"t7,omitempty"`
-	// Up is set in a T6 room once Plutonium's server is up. The room's game then waits for its players' games, which
+	// Up is set in a room on Plutonium once its server is up. The room's game then waits for its players' games, which
 	// can join it from that moment.
 	Up bool `json:"up,omitempty"`
-	// Password is set in a T6 room. A player's game that joins the room's game by hand needs it.
+	// Password is set in a room on Plutonium. A player's game that joins the room's game by hand needs it.
 	Password string `json:"password,omitempty"`
+	// Plutonium is set in a room that plays Black Ops on Plutonium (t5pluto.go), whose game a page can't play, as it
+	// can't a T6 room's. T5 is then what T6 is in a T6 room. CanPlutonium is set where the room's host may pick between
+	// Plutonium and the browser: in a room of Black Ops.
+	Plutonium    bool    `json:"plutonium,omitempty"`
+	CanPlutonium bool    `json:"canPlutonium,omitempty"`
+	T5           *pcView `json:"t5,omitempty"`
 }
 
-// pcView is a T6 room's game as shown to a player with a seat in it. Up reports whether Plutonium's server is up.
-// Password is set once it is up. It is the password the player's game joins with, in the line the page builds for the
-// player (web/src/windows.ts: t6Console). Name is the name the game should know the player by (player.name).
+// pcView is the game of a room on Plutonium as shown to a player with a seat in it. Up reports whether Plutonium's
+// server is up. Password is set once it is up. It is the password the player's game joins with, in the line the page
+// builds for the player (web/src/windows.ts: t6Console). Name is the name the game should know the player by
+// (player.name).
 type pcView struct {
 	Up       bool   `json:"up"`
 	Password string `json:"password,omitempty"`
@@ -1032,7 +1051,8 @@ func (l *lobby) view(p *player) view {
 	byCode := func(a, b *room) int { return strings.Compare(a.code, b.code) }
 	for _, r := range slices.SortedFunc(maps.Values(l.rooms), byCode) {
 		item := roomItem{Code: r.code, Map: r.mapName, Of: l.title(r.mapName).id(), Mods: r.mods,
-			Host: r.members[0].asked, Players: len(r.members), Size: r.size, State: r.state()}
+			Host: r.members[0].asked, Players: len(r.members), Size: r.size, State: r.state(),
+			Plutonium: l.onPlutonium(r.mapName, r.plutonium)}
 		if r != p.room && r.private {
 			item.Code, item.Private = "", true
 		} else if r != p.room {
@@ -1041,9 +1061,10 @@ func (l *lobby) view(p *player) view {
 		v.Rooms = append(v.Rooms, item)
 	}
 	if r := p.room; r != nil {
-		of := l.title(r.mapName)
+		of := l.plays(r)
 		rv := &roomView{Code: r.code, Map: r.mapName, Of: of.id(), Private: r.private, Size: r.size,
-			MaxSize: l.sizeFor(r.mapName), Mods: r.mods, State: r.state(), Note: r.note, Host: r.members[0] == p,
+			Plutonium: l.onPlutonium(r.mapName, r.plutonium), CanPlutonium: l.canPlutonium(r.mapName),
+			MaxSize: l.sizeFor(r.mapName, r.plutonium), Mods: r.mods, State: r.state(), Note: r.note, Host: r.members[0] == p,
 			Result: l.withPlayers(r.result)}
 		if r.game != nil && r.game.result != nil {
 			rv.Result = l.withPlayers(r.game.result) // game over, while the game quits
@@ -1119,6 +1140,8 @@ func (l *lobby) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		Hand    bool      `json:"hand"`
 		Solo    bool      `json:"solo"`
 		Get     bool      `json:"get"`
+		// Plutonium is for a room of Black Ops: whether it plays on Plutonium, or in the browser.
+		Plutonium *bool `json:"plutonium"`
 	}
 	if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&in); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -1155,7 +1178,7 @@ func (l *lobby) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case action == "leave":
 		l.leave(p)
 	case action == "room":
-		err = l.setRoom(p, in.Title, in.Versus, in.Map, in.Private, in.Mods, in.Size)
+		err = l.setRoom(p, in.Title, in.Versus, in.Map, in.Plutonium, in.Private, in.Mods, in.Size)
 	case action == "mark":
 		err = l.setMark(p, in.Map)
 	case action == "files":
@@ -1384,12 +1407,22 @@ func (l *lobby) newRoomSize() int {
 }
 
 // sizeFor returns the most players a room on mapName may take: maxRoomSize on a T6 map of Grief, four in each team,
-// and otherwise the most that the server's rooms hold (-max-players).
-func (l *lobby) sizeFor(mapName string) int {
-	if versusOf(mapName) == grief {
+// and otherwise the most that the server's rooms hold (-max-players). A room of Black Ops that plays on Plutonium,
+// where plutonium is what its host picked, takes no more than Plutonium does (t5PlutoPlayers).
+func (l *lobby) sizeFor(mapName string, plutonium bool) int {
+	switch {
+	case versusOf(mapName) == grief:
 		return maxRoomSize
+	case l.onPlutonium(mapName, plutonium):
+		return min(l.roomSize, t5PlutoPlayers)
 	}
 	return l.roomSize
+}
+
+// canPlutonium reports whether the host of a room on mapName may pick Plutonium over the browser: for Black Ops, where
+// the server can host it there, and where a game on this server does not need more players than Plutonium takes.
+func (l *lobby) canPlutonium(mapName string) bool {
+	return l.onPlutonium(mapName, true) && l.minPlayers <= t5PlutoPlayers
 }
 
 func (l *lobby) join(p *player, code string) error {
@@ -1475,8 +1508,12 @@ func (l *lobby) leave(p *player) {
 //
 // The most players the room may take goes with its map (sizeFor). A map on which the room may take fewer than it has
 // can't be picked, and on one where it may take fewer than its size, its size becomes that many.
-func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, private *bool, mods *[]string,
-	size int) error {
+//
+// plutonium picks what a room of Black Ops plays on: Plutonium, or the browser (t5pluto.go). It is allowed when a
+// change of the map is, and has the same effects: no one is ready for the next game any more, and the mods and the
+// size become ones that the room can have there.
+func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, plutonium, private *bool,
+	mods *[]string, size int) error {
 	r := p.room
 	switch {
 	case r == nil:
@@ -1516,7 +1553,19 @@ func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, pr
 		}
 	}
 	var on []string
-	most := l.sizeFor(cmp.Or(mapName, r.mapName)) // the most players the room may take from now on
+	at, pluto := cmp.Or(mapName, r.mapName), r.plutonium // the room's map from now on, and what Black Ops plays on
+	if plutonium != nil {
+		switch pluto = *plutonium; {
+		case r.game != nil:
+			return errors.New("What the room plays on can't change while in game.")
+		case !l.canPlutonium(at):
+			return fmt.Errorf("%s has no choice of what it plays on.", l.title(at).label())
+		}
+	}
+	most := l.sizeFor(at, pluto) // the most players the room may take from now on
+	if len(r.members) > most && l.onPlutonium(at, pluto) && (mapName != "" || plutonium != nil) {
+		return fmt.Errorf("The room has %d players, and Plutonium takes %d.", len(r.members), most)
+	}
 	if mapName != "" {
 		if r.game != nil {
 			return errors.New("The map can't change while in game.")
@@ -1537,10 +1586,12 @@ func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, pr
 		if on, err = modsNamed(*mods); err != nil {
 			return err
 		}
-		at := cmp.Or(mapName, r.mapName)
-		if _, not := modsOf(at, on); not != nil {
+		if _, not := modsOf(at, l.onPlutonium(at, pluto), on); not != nil {
 			whose := l.title(at).label()
-			if slices.Contains(not.Titles, titleOf(at)) {
+			switch {
+			case l.onPlutonium(at, pluto):
+				whose = "Plutonium"
+			case slices.Contains(not.Titles, titleOf(at)):
 				whose = versusName(versusOf(at)) // the title's games can have it, but for those of the map's versus
 			}
 			return fmt.Errorf("%s games can't have %s.", whose, not.Name)
@@ -1554,7 +1605,10 @@ func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, pr
 			return fmt.Errorf("The room has %d players already.", len(r.members))
 		}
 	}
-	if mapName != "" && mapName != r.mapName {
+	moves := mapName != "" && mapName != r.mapName
+	changes := moves || pluto != r.plutonium // the room's next game is another than its players were ready for
+	r.plutonium = pluto
+	if moves {
 		was, now := l.title(r.mapName), l.title(mapName)
 		if r.had == nil {
 			r.had = map[string]string{}
@@ -1575,16 +1629,23 @@ func (l *lobby) setRoom(p *player, of string, versus *string, mapName string, pr
 		if versusNow != versusWas {
 			log.Printf("server: room %s plays %s", r.code, versusName(versusNow))
 		}
+	}
+	if plutonium != nil && changes {
+		log.Printf("server: room %s plays Black Ops %s", r.code,
+			map[bool]string{true: "on Plutonium", false: "in the browser"}[pluto])
+	}
+	if changes {
 		if r.size > most && size == 0 {
 			r.size = most
-			log.Printf("server: room %s takes %d players (the maximum for %s)", r.code, most, mapTitle(mapName))
+			log.Printf("server: room %s takes %d players (the maximum for %s)", r.code, most, mapTitle(at))
 		}
-		// The room keeps the mods that a game on its new map can have: those of the map's title and versus.
-		if kept, not := modsOf(mapName, r.mods); mods == nil && not != nil {
+		// The room keeps the mods that its next game can have: those of its map's title and versus, and none where it
+		// plays Black Ops on Plutonium.
+		if kept, not := modsOf(at, l.onPlutonium(at, pluto), r.mods); mods == nil && not != nil {
 			r.mods = kept
-			log.Printf("server: room %s has mods %v (those available on %s)", r.code, kept, mapTitle(mapName))
+			log.Printf("server: room %s has mods %v (those available on %s)", r.code, kept, mapTitle(at))
 		}
-		l.unready(r) // this also calls off a countdown to a game on the old map
+		l.unready(r) // this also calls off a countdown to a game on the old map, or on what it played on before
 	}
 	if private != nil {
 		r.private = *private
@@ -1715,7 +1776,7 @@ func (l *lobby) start(r *room) error {
 	if port == 0 {
 		return errors.New("The server is full.")
 	}
-	of := l.title(r.mapName)
+	of := l.plays(r)
 	if err := of.free(l); err != nil {
 		return err
 	}
@@ -2342,7 +2403,7 @@ func (f fileReport) has(mapName string) bool {
 // missing reports whether p lacks what their room's map needs, as the map's title defines it (title.lacks). The
 // caller holds l.mu.
 func (l *lobby) missing(p *player) bool {
-	return p.room != nil && l.title(p.room.mapName).lacks(l, p)
+	return p.room != nil && l.plays(p.room).lacks(l, p)
 }
 
 // setFiles stores the report of p's page about which game files of a map it has. A ready player who now lacks the

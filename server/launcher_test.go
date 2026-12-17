@@ -358,7 +358,7 @@ func TestLauncherPress(t *testing.T) {
 		defer l.mu.Unlock()
 		return l.playerOf(ann.Token).launcher.held == 1
 	})
-	for _, bad := range [][]string{{"title", "t5"}, {"title", "t6", "map", "zombie_theater"}, {"title", "t6", "map", "nowhere"}} {
+	for _, bad := range [][]string{{"title", "t4"}, {"title", "t6", "map", "zombie_theater"}, {"title", "t6", "map", "nowhere"}} {
 		if err := press(bad...); err == "" || err == errNoListener.Error() {
 			t.Errorf("a press of %q: %q", bad, err)
 		}
@@ -449,7 +449,7 @@ func TestLauncherLog(t *testing.T) {
 		l.launcherSweep(p)
 	}
 	quiet()
-	if n := count("Ann's launcher stopped responding outside a Black Ops II or III room"); n != 1 {
+	if n := count("Ann's launcher stopped responding outside a room that PCs play"); n != 1 {
 		t.Errorf("a launcher that rests: logged %d times\n%s", n, logged.String())
 	}
 	do(l, ann.Token, "create", "map", "zm_standard_town")

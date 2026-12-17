@@ -8,7 +8,7 @@ The page offers only the games the server hosts, and a server of one game has no
 
 ## Black Ops
 
-Black Ops runs in the browser tab.
+Black Ops runs in the browser tab, unless the room's host has it play [on Plutonium](#black-ops-on-plutonium).
 
 - **Browser:** Chrome, or another browser with WebGPU.
 - **Game files:** you need your own copy of Black Ops. Open the menu under your name, and under Black Ops game folder choose the game's install folder. Each map then has an Import button. The browser keeps the imported files, and nothing from the folder is sent to the server. If the host has turned on downloads, the button says Download and no copy is needed.
@@ -17,6 +17,16 @@ Black Ops runs in the browser tab.
 - **Gamepads:** Xbox and PlayStation controllers work. Press any button to turn the gamepad on. Start opens the settings where the page has them.
 - **Play local:** Go, under Play local in the lobby, plays a map alone in the browser, on no game of the server's. It also works offline, without the server, for maps you have imported.
 - **Dropped from a game:** rejoin within 5 minutes to get your character back.
+
+### Black Ops on Plutonium
+
+The host of a Black Ops room can pick Plutonium in the room's settings, under Plays on. Everyone in the room then plays their own copy of the game on their PC, on [Plutonium](https://plutonium.pw/), and no one plays in the browser. The Zombies Launcher starts your game and joins the room's, as it does for [Black Ops II](#black-ops-ii). What is said there of the launcher holds here too: installing it, Connect and Ready, Launch game, Join by hand, and its icon in the tray, whose menu has this game's folder as well. This is what differs.
+
+- **Game files:** Black Ops installed from Steam, or a copy of it anywhere on the PC. If the launcher doesn't find it, choose Choose Black Ops folder… in the launcher's menu, and pick the game's folder, the one with `BlackOps.exe` in it. The launcher does not download this game, also where the host has turned on downloads. Without a copy, play in a room that plays in the browser.
+- **What the room can have:** up to 4 players, and no mods.
+- **Records:** the games count on the same leaderboards as those in the browser. The stats and collectibles that the game keeps in the browser are not there on Plutonium.
+- **Settings:** the game has its own, in its menu. Black Ops settings on the page are for the game in the browser.
+- **Dropped from a game:** start or join the game again, and you are back at the next round. Your character does not wait for you.
 
 ## Black Ops II
 

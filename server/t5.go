@@ -18,7 +18,8 @@ import (
 )
 
 // t5 is the id of Black Ops, which runs on the engine. A room's game is BO1Zombies.exe as a dedicated server. Its
-// players join it from their page, or from Windows with their key.
+// players join it from their page, or from Windows with their key. A room's host may have the room play Black Ops on
+// Plutonium instead (t5pluto.go).
 const t5 = "t5"
 
 var t5MapList = []mapEntry{
@@ -52,6 +53,9 @@ type t5Title struct {
 	// newGame makes the game for a room on the given port, with the room's mods. The game waits for the given number
 	// of players before round 1 (bo1_players).
 	newGame func(code, mapName string, port, players int, mods []string) *game
+	// plutonium is the title as a room plays it on Plutonium (t5pluto.go), for the rooms whose host picks that. It is
+	// nil on a server that can't host it there.
+	plutonium *t5PlutoTitle
 }
 
 // t5 returns the server's Black Ops title.

@@ -337,7 +337,7 @@ func (g *game) stop(cmd *exec.Cmd, exited <-chan error) error {
 // outputTo returns what takes a line of a game's output. It prints the line to w, writes it to the log file with a
 // timestamp, and passes it to logged and to lines without its line ending. logged can be nil. If clean is set, the
 // line is first replaced by clean(line), and a line that becomes "" is dropped. A T6 game's lines lose their colours
-// this way (t6Line), and a line with only its prompt is dropped. The lines are taken one at a time, also when they
+// this way (plutoLine), and a line with only its prompt is dropped. The lines are taken one at a time, also when they
 // come from two places: the game's stdout (copyOutput) and its engine (game.printed).
 func outputTo(w io.Writer, logged func(string), logFile *os.File, lines func(string),
 	clean func(string) string) func(line []byte) {

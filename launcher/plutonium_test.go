@@ -32,7 +32,7 @@ func TestNoteGameFolder(t *testing.T) {
 		if c.had != "" {
 			write(t, file, c.had)
 		}
-		did, err := noteGameFolder(file, dir)
+		did, err := noteGameFolder(file, titleT6, dir)
 		want := c.has
 		if want == "" {
 			want = c.had
@@ -46,7 +46,7 @@ func TestNoteGameFolder(t *testing.T) {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if did, err := noteGameFolder(folder, dir); did || err == nil {
+	if did, err := noteGameFolder(folder, titleT6, dir); did || err == nil {
 		t.Errorf("a folder in the file's place: noted %v, %v", did, err)
 	}
 }

@@ -33,7 +33,7 @@ import { loadedServer } from './server';
 import { closeSolo, openSolo, showSolo, soloFollowUrl, soloOpen } from './solo';
 import { menuSound, roomSounds } from './sounds';
 import { store } from './storage';
-import { hasPictures, ownPC } from './titles';
+import { hasPictures, roomOnPC } from './titles';
 import { onWindows } from './windows';
 
 let shownRoom = ''; // the code of the room that the page last showed
@@ -58,7 +58,7 @@ export function show(v: View): void {
   // The player's game runs outside the page, in their own Black Ops II or in the Windows client, from the start of the
   // room's game. That game has its own music, which plays on in its menu when the room's game is over. So the lobby's
   // music is off from then until the player leaves the room.
-  const outside = !!room && room.state !== 'open' && !!room.seat && !room.left && (ownPC(room.of) || windows);
+  const outside = !!room && room.state !== 'open' && !!room.seat && !room.left && (roomOnPC(room) || windows);
   if (room && outside) quietRoom = room.code;
   else if (!room || room.code !== quietRoom) quietRoom = '';
   musicOutside(!!quietRoom);
@@ -95,7 +95,7 @@ export function show(v: View): void {
       roomPushed = roomPushed && !!room;
       history.replaceState(null, '', url);
     }
-    if (room && !windows && !ownPC(room.of)) prefetchEngine();
+    if (room && !windows && !roomOnPC(room)) prefetchEngine();
   }
   const result = resultToShow(room);
   $('outside').classList.toggle('hidden', !!room || soloOpen || boardsOpen);
@@ -120,7 +120,7 @@ export function show(v: View): void {
   const behind = (report ? report.map : result ? result.map : '') || behindMap(v);
   if (behind) setBackdrop(behind, !!mapInfo(behind).have && hasPictures(mapInfo(behind)));
   // The store says what it has of the map of the view's button. A download of another map stops.
-  const buttonMap = windows || (room && ownPC(room.of)) ? '' : room ? room.map : soloMapName(v);
+  const buttonMap = windows || (room && roomOnPC(room)) ? '' : room ? room.map : soloMapName(v);
   if (player.store.downloading && player.store.downloading !== buttonMap) stopDownload();
   knowMap(buttonMap);
   if (!room) {

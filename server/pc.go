@@ -16,27 +16,31 @@ import (
 	"time"
 )
 
-// The rooms of Black Ops II (t6.go) and of Black Ops III (t7.go) have games that their players play on their own PCs.
+// The rooms of Black Ops II (t6.go) and of Black Ops III (t7.go), and those that play Black Ops on Plutonium
+// (t5pluto.go), have games that their players play on their own PCs.
 // Such a room is a PC room here, and its game a PC game: the title's dedicated server, which the server runs. Each
 // player's own game is a client of it, a PC client, and reaches it through the relay, from the address that the
-// player's page or launcher calls from (relay.go). This file has what the two titles share of a PC game: how the
+// player's page or launcher calls from (relay.go). This file has what those titles share of a PC game: how the
 // server watches it over its remote console (rconWatch), who is in it (pcStatus), what the server's script in it
 // reports (pcSaid), and how its players' games get their seats and their turns to join (pcSeat, pcTurn). Much of it
 // was found out on Plutonium's server, which the comments name where what they say is Plutonium's alone.
 
-// ownPC reports whether rg is a PC game, which its players play on their own PCs and join from there: a T6 room's
-// or a T7 room's.
+// ownPC reports whether rg is a PC game, which its players play on their own PCs and join from there: one on
+// Plutonium (plutonium.go), or a T7 room's.
 func ownPC(rg *roomGame) bool {
-	return rg != nil && rg.g != nil && (rg.g.t6() != nil || rg.g.t7() != nil)
+	return rg != nil && rg.g != nil && (rg.g.plutonium() != nil || rg.g.t7() != nil)
 }
 
 // pcClient is a client in the status of a PC game: its slot, the name it plays under, the address the game
-// sees it at, and whether it is in the game and no longer connecting.
+// sees it at, and whether it is in the game and no longer connecting. In a game of Black Ops on Plutonium it also has
+// the client's qport, and how long ago the game last heard from it (lobby.pcBack).
 type pcClient struct {
 	slot    int
 	name    string
 	address string
 	in      bool
+	qport   string
+	quiet   time.Duration
 }
 
 // deafTimeout is how long a PC game whose level runs has to answer its remote console for the first time, before the
@@ -55,7 +59,7 @@ type rcon struct {
 	// parse reads a line of the game's answer to the status command (t6StatusLine).
 	parse func(line string) (c pcClient, client, status bool)
 	// gap is the least time between two packets to the console: the game drops one that comes sooner after the last
-	// (t6Gap, t7.go: watch).
+	// (plutoGap, t7.go: watch).
 	gap time.Duration
 	// logged is set for a game that also writes each answer to its output, where the server reads it. rconWatch then
 	// prints no answer but that of a status that a console line asked for, which the output leaves out.
@@ -174,7 +178,7 @@ func (g *game) rconWatch(c rcon, done <-chan struct{}, silent chan<- time.Durati
 }
 
 // pcStatus handles the clients that the status of a PC room's game lists, each second that the game answers
-// (t6Watch). The caller does not hold l.mu. The game is up from its first answer, and its players can join from then.
+// (rconWatch). The caller does not hold l.mu. The game is up from its first answer, and its players can join from then.
 // A seat's player is in the game while the status lists a client at the seat's address, and the seat has that
 // client's slot. The game has begun once everyone with a seat is in, because the game waits for that many players
 // (zombies_minplayers). Its level starts round 1 some seconds after that, and the game's clock counts from the
@@ -214,7 +218,12 @@ func (l *lobby) pcStatus(r *room, rg *roomGame, clients []pcClient) {
 		// The player's launcher hears whether the game has their client, which may be on its way in for a while yet: it
 		// has their game ask to join again only while the game has none (launcherPlay).
 		changed = changed || (slot >= 0) != (s.slot >= 0)
-		s.slot = slot
+		s.slot, s.qport, s.quiet = slot, "", 0
+		if i >= 0 {
+			s.qport, s.quiet = clients[i].qport, clients[i].quiet
+		} else {
+			s.kicked = time.Time{}
+		}
 		if slot >= 0 {
 			if rg.slots == nil {
 				rg.slots = map[int]*seat{}
@@ -273,6 +282,8 @@ func (rg *roomGame) pcWhose(code string, at *seat, name string) *seat {
 	at.local, whose.local = whose.local, at.local
 	at.in, whose.in = whose.in, at.in
 	at.slot, whose.slot = whose.slot, at.slot
+	at.qport, whose.qport = whose.qport, at.qport
+	at.quiet, whose.quiet = whose.quiet, at.quiet
 	at.knocked, whose.knocked = whose.knocked, at.knocked
 	return whose
 }
@@ -602,6 +613,47 @@ func (l *lobby) pcTurn(local *net.UDPAddr, name string) (turn bool, who string) 
 	return true, "" // the seat's game has ended
 }
 
+// pcBack reports whether the connect of a client at a seat's address is of a player who is back, while the room's game
+// still has the client that their game was before. qport is the connect's. The game of a player crashed, or lost its
+// connection, and the player has it join again before the room's game has missed it, which takes it a minute
+// (sv_timeout). Black Ops on Plutonium refuses such a connect ("Duplicate qport on server"), and the player's game
+// asks no more. So the relay holds the connect (relay.holds), and pcBack has the game kick what it still has of the
+// player, until the game's status no longer lists it: the relay then lets the player in.
+//
+// The client is of another run of the player's game when it has another qport than the status lists. It is one that
+// lost its connection when the game has not heard from the one it lists for pcRequiet: a client that the game has
+// accepted sends something in each frame, and no connect.
+//
+// Only that game's status says those two of a client. pcBack is false for any other game.
+func (l *lobby) pcBack(local *net.UDPAddr, qport string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range l.rooms {
+		rg := r.game
+		if !ownPC(rg) || rg.ending != "" {
+			continue
+		}
+		for _, s := range rg.seats {
+			if s.local.String() != local.String() {
+				continue
+			}
+			if s.slot < 0 || s.qport == "" || qport == "" || s.qport == qport && s.quiet < pcRequiet {
+				return false
+			}
+			if time.Since(s.kicked) >= pcRequiet {
+				if s.kicked.IsZero() {
+					log.Printf("server: room %s: %s's game is back; the game first drops the one it still has", r.code,
+						s.player.name)
+				}
+				s.kicked = time.Now()
+				rg.g.command("clientkick " + strconv.Itoa(s.slot))
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // pcAwaited reports whether the players after s in the room wait to join their PC game until s has joined it. They
 // do not wait for a player who is in the game or has left it. Nor do they wait for one whose launcher is still
 // getting their PC ready, which can take any time (preparing).
@@ -638,7 +690,7 @@ func (l *lobby) pcAwaited(s *seat) bool {
 // in, as for a T5 game. The wait counts from when the game was up. It starts again at the last moment that the
 // launcher of a missing player was still getting what their PC lacks (preparing). A first download of the game files
 // takes far longer than any wait, and the player's game then has the whole wait to start and load in. Meanwhile the
-// game begins without them after its own wait (t6Prepare), and they can join at a later round.
+// game begins without them after its own wait (plutoGame.waits), and they can join at a later round.
 func (l *lobby) pcLate(r *room, rg *roomGame) {
 	if rg.up.IsZero() {
 		return

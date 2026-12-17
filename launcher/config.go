@@ -20,22 +20,31 @@ type config struct {
 	// T6Files is the folder where the launcher keeps the game files it downloads, when the player named another
 	// folder than t6 in the launcher's own folder. The tray's menu names both folders (menu.go: chooseFolder).
 	T6Files string `json:"t6Files,omitempty"`
-	// T7 and T7Files are the same two folders of Black Ops III.
+	// T7 and T7Files are the same two folders of Black Ops III, and T5 and T5Files of Black Ops.
 	T7      string `json:"t7,omitempty"`
 	T7Files string `json:"t7Files,omitempty"`
+	T5      string `json:"t5,omitempty"`
+	T5Files string `json:"t5Files,omitempty"`
 }
 
-// own returns where the config has the folder of the player's own copy of a title (T6, T7), and files where it has
-// the folder of the title's game files that the launcher downloads (T6Files, T7Files), each to read or to set.
+// own returns where the config has the folder of the player's own copy of a title (T5, T6, T7), and files where it
+// has the folder of the title's game files that the launcher downloads (T5Files, T6Files, T7Files), each to read or to
+// set.
 func (c *config) own(t *title) *string {
-	if t == titleT7 {
+	switch t {
+	case titleT5:
+		return &c.T5
+	case titleT7:
 		return &c.T7
 	}
 	return &c.T6
 }
 
 func (c *config) files(t *title) *string {
-	if t == titleT7 {
+	switch t {
+	case titleT5:
+		return &c.T5Files
+	case titleT7:
 		return &c.T7Files
 	}
 	return &c.T6Files

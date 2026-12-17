@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { KindBoards, Leaderboards, MapInfo, TitleBoards } from './api';
-import { ALL_MAPS, firstBehind, kindsOf, mapsOf, type Picked, pickBoard, titleName, versusesOf } from './titles';
+import { ALL_MAPS, firstBehind, kindsOf, mapsOf, type Picked, pickBoard, roomOnPC, titleName, versusesOf } from './titles';
 
 // A kind's boards of these maps, with no one on them.
 const kind = (...maps: string[]): KindBoards => ({
@@ -19,6 +19,11 @@ test("a room's maps are those of its title", () => {
   expect(mapsOf(maps, 't6').map((m) => m.name)).toEqual(['zm_standard_town']);
   expect(titleName([{ id: 't6', name: 'Black Ops II' }], 't6')).toBe('Black Ops II');
   expect(titleName([{ id: 't5', name: 'Black Ops' }], 't6')).toBe('');
+});
+
+test("the players' own PCs play Black Ops II and III, and Black Ops in a room on Plutonium", () => {
+  expect(['t5', 't6', 't7'].map((of) => roomOnPC({ of }))).toEqual([false, true, true]);
+  expect(roomOnPC({ of: 't5', plutonium: true })).toBe(true);
 });
 
 test("a room's maps are those of its versus, and it may pick among the versus that the server has maps of", () => {

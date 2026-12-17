@@ -16,9 +16,9 @@ import (
 // files…" deletes the files that the launcher downloaded, as uninstalling does. Nothing of this runs until the player
 // clicks an item, so a PC where the launcher finds the game sees nothing new.
 //
-// Each line of a group names its game. The launcher starts two (title.go), and keeps each one's folders under that
+// Each line of a group names its game. The launcher starts three (title.go), and keeps each one's folders under that
 // game's names in the config (config.own, config.files). The menu has the group of the game that the launcher is at,
-// and of a game that the PC has a copy or downloaded files of: a player of one game sees nothing of the other.
+// and of a game that the PC has a copy or downloaded files of: a player of one game sees nothing of the others.
 //
 // The groups are in the menu of a launcher with no window (boxes), which is what a link starts. A launcher in a
 // terminal asks there for folders. The menu runs beside the run, on goroutines of its own. It changes the config only

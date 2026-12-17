@@ -26,7 +26,7 @@
 // browser then asks nothing, and no second launcher starts to pass the press on. The launcher keeps that call open
 // while a page of the player's is open (Play.Page), so a page that shows a running launcher reaches it.
 //
-// The launcher starts the titles that a player's own PC plays (T6, T7). The server takes a launcher for a title from
+// The launcher starts the titles that a player's own PC plays (T5, T6, T7). The server takes a launcher for a title from
 // the version that plays it (MinVersionOf).
 //
 // The link names the page's server (tls=0 for a page on plain HTTP) and the player, by their key (server/rooms.go).
@@ -115,9 +115,11 @@ const VersionHeader = "Zombies-Launcher-Version"
 // do not do, once a release that does it is out. Version 0 is a dev build, which only a dev server takes.
 const MinVersion = 6 // the first that takes the page's presses from the server (Press)
 
-// The titles that a launcher starts, by their ids on the server (server/title.go): Black Ops II, on Plutonium, and
-// Black Ops III, on BOIII.
+// The titles that a launcher starts, by their ids on the server (server/title.go): Black Ops and Black Ops II, on
+// Plutonium, and Black Ops III, on BOIII. A room plays Black Ops on Plutonium only where its host picked that over the
+// browser (server/t5pluto.go), and a launcher has nothing to do with it in any other room of it.
 const (
+	T5 = "t5"
 	T6 = "t6"
 	T7 = "t7"
 )
@@ -127,7 +129,10 @@ const (
 // a room of the title, as it refuses one older than MinVersion everywhere. The launcher then takes its latest
 // release, as it does before each try.
 func MinVersionOf(title string) int64 {
-	if title == T7 {
+	switch title {
+	case T5:
+		return max(MinVersion, 10)
+	case T7:
 		return max(MinVersion, 4)
 	}
 	return MinVersion

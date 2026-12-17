@@ -9,21 +9,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
-
-	"zombies/internal/plutonium"
 )
 
 // Black Ops II (t6) is played on Plutonium (https://plutonium.pw), which the server integrates only lightly. The game
 // of a room on a T6 map is a Plutonium dedicated server in LAN mode. In LAN mode it needs no server key and no
 // account, and it accepts the clients that Plutonium starts in LAN mode. The server starts Plutonium's server like any
 // other game (game.go: as the games' user, on a port that only the server reaches). It sets the game up, and reads who
-// is in it each second, over the game's remote console (t6Watch). It relays the players to the game on the server's
+// is in it each second, over the game's remote console (plutoWatch). It relays the players to the game on the server's
 // one port (relay.go: a PC client's route), and keeps the room's game with code that a T7 room's game shares (pc.go).
 //
 // Each player's own PC runs Plutonium on their own copy of Black Ops II. The launcher starts it for them
@@ -39,7 +34,7 @@ import (
 // browser to play it in.
 //
 // Several rooms play T6 at once, each on a Plutonium server of its own, and all from the server's one copy of
-// Plutonium (t6Copy). Besides its game's port, each Plutonium server opens a UDP port on every address: 3074, or the
+// Plutonium (plutoCopy). Besides its game's port, each Plutonium server opens a UDP port on every address: 3074, or the
 // next port above it that it can open. Nothing sets that port (net_broadcast_port does not). With the games' own
 // ports there, a second Plutonium server took a port of one of the games, and that game then listened on another
 // port, where the server never reached it. So no game has a port there (gamePorts). Three Plutonium servers at once
@@ -132,7 +127,7 @@ type t6Title struct {
 	newGame func(code, mapName string, port, players int, password string, mods []string) *game
 	// pluto is the server's copy of Plutonium, which the games run. The players' launchers match its revision
 	// (launcherPlay). It is nil on a server without T6's game files.
-	pluto *t6Copy
+	pluto *plutoCopy
 	// knocked maps an address to the time the server last logged that a game at that address asked to join and
 	// matched no player's seat (pcSeat).
 	knocked map[netip.Addr]time.Time
@@ -169,27 +164,13 @@ func (t *t6Title) begin(l *lobby, r *room, rg *roomGame) *game {
 			g.t6().teams[team] = append(g.t6().teams[team], s.player.name)
 		}
 	}
-	g.lines = func(line string) { l.pcSaid(r, rg, line) }
-	g.t6().status = func(clients []pcClient) { l.pcStatus(r, rg, clients) }
-	g.t6().changed = func() {
-		l.mu.Lock()
-		l.change()
-		l.mu.Unlock()
-	}
+	l.plutoBegin(r, rg, g)
 	return g
 }
 
-// done is called once rg's game has quit: it no longer runs from the server's copy of Plutonium.
-func (*t6Title) done(_ *lobby, rg *roomGame) { t6Of(rg).leave() }
+func (*t6Title) done(_ *lobby, rg *roomGame) { plutoDone(rg) }
 
-// drop removes a player who left the room from the game. A T6 game keeps no character for them. drop kicks their
-// client by its slot and ends their route, and the relay no longer lets their game in.
-func (*t6Title) drop(l *lobby, rg *roomGame, s *seat) {
-	if s.slot >= 0 {
-		rg.g.command("clientkick " + strconv.Itoa(s.slot))
-	}
-	l.relay.end(s.local)
-}
+func (*t6Title) drop(l *lobby, rg *roomGame, s *seat) { l.plutoDrop(rg, s) }
 
 func (*t6Title) late(l *lobby, r *room, rg *roomGame) { l.pcLate(r, rg) }
 
@@ -198,30 +179,12 @@ func (*t6Title) lacks(l *lobby, p *player) bool { return l.pcLacks(p) }
 
 func (*t6Title) showMember(l *lobby, r *room, m *player, mv *memberView) { l.pcShowMember(r, m, mv) }
 
-func (*t6Title) showRoom(l *lobby, r *room, p *player, rv *roomView) {
-	rv.Password = r.password
-	rv.Up = r.game != nil && !r.game.up.IsZero()
-	// no one can join through a seat in a game that is ending
-	if s := r.seatOf(p); s != nil && r.game.ending == "" && !s.left {
-		rv.T6 = &pcView{Up: !r.game.up.IsZero(), Name: p.name}
-		if rv.T6.Up {
-			rv.T6.Password = t6Of(r.game).password
-		}
-	}
-}
+func (*t6Title) showRoom(l *lobby, r *room, p *player, rv *roomView) { rv.T6 = plutoShowRoom(r, p, rv) }
 
-// t6 returns the game's engine when it is Plutonium's server, or else nil.
+// t6 returns the game's engine when it is Black Ops II on Plutonium's server, or else nil.
 func (g *game) t6() *t6Game {
 	t, _ := g.engine.(*t6Game)
 	return t
-}
-
-// t6Of returns the T6 engine of rg's game. It returns nil for another title's game, or when there is no game.
-func t6Of(rg *roomGame) *t6Game {
-	if rg == nil || rg.g == nil {
-		return nil
-	}
-	return rg.g.t6()
 }
 
 // ---- the engine, as the runner runs it (game.go) ----
@@ -231,28 +194,12 @@ func (t *t6Game) prepare(ctx context.Context, g *game) ([]string, string, func(s
 	if err := g.t6Prepare(ctx); err != nil {
 		return nil, "", nil, err
 	}
-	return g.t6Args(), g.home, t6Line, nil
+	return g.t6Args(), g.home, plutoLine, nil
 }
 
-// watch runs t6Watch, which is also the game's console. It therefore runs even when the game has no timeouts.
+// watch runs plutoWatch, which is also the game's console. It therefore runs even when the game has no timeouts.
 func (t *t6Game) watch(g *game, done <-chan struct{}, silent chan<- time.Duration) {
-	g.t6Watch(done, silent)
-}
-
-// say queues line for the game's remote console, which is its console (t6Watch).
-func (t *t6Game) say(g *game, line string) {
-	select {
-	case t.send <- line:
-	default:
-		g.logf("remote console busy; %q was not sent", line)
-	}
-}
-
-// quit sends the game its console's quit command, which notifies its clients first. On Ctrl+C, Plutonium's server
-// ends at once without notifying its clients.
-func (t *t6Game) quit(g *game) bool {
-	g.command("quit")
-	return true
+	g.plutoWatch(&t.plutoGame, t6StatusLine, done, silent)
 }
 
 // t6Map describes a T6 map: the zone it loads, the group and the type of its game mode, and where in the zone it
@@ -303,86 +250,20 @@ func t6Installed(dir string) []string {
 	return maps
 }
 
-// ---- Plutonium, the server's copy ----
-
-// The server keeps one copy of Plutonium (plutonium.Copy, in -plutonium-dir). It downloads the copy from Plutonium's
-// updater and brings it up to date before a T6 game (t6Prepare), when no other game runs from the copy. The games only
-// read the copy.
-
-// bootstrapper is the program that starts a Plutonium game, as a path in the Plutonium folder.
-const bootstrapper = plutonium.Bootstrapper
-
-// t6Copy is the server's copy of Plutonium, as the T6 games share it. Every game runs from the copy: its home links
-// to the copy's files (t6Prepare). So the copy changes only while no game runs from it. An update replaces the files
-// of the revision before, which a game that runs still loads from. The players' launchers also match the copy's
-// revision (launcherPlay), and a Plutonium server turns away a client of another revision: the launcher of a player
-// who comes back to a game that runs would bring their PC to a revision that the game is not of.
-type t6Copy struct {
-	*plutonium.Copy
-	mu   sync.Mutex   // held while a game comes to the copy (enter), so that one game at a time brings it up to date
-	runs atomic.Int32 // the games that run from the copy now, each from its enter until its leave
-}
-
-// enter brings the server's copy of Plutonium up to date for the game, which is about to run from it (t6Prepare). It
-// leaves the copy as it is when another game runs from it now. The game then runs the revision that the other game
-// has, and a later game brings the copy up to date, once none runs. The game leaves the copy when it has quit
-// (leave).
-func (t *t6Game) enter(ctx context.Context) error {
-	c := t.pluto
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.runs.Load() == 0 {
-		if err := c.Update(ctx); err != nil {
-			return err
-		}
-	}
-	c.runs.Add(1)
-	t.entered.Store(true)
-	return nil
-}
-
-// leave is called once the game has quit. It does nothing for a game that never came to the copy: one that did not
-// start.
-func (t *t6Game) leave() {
-	if t.entered.Swap(false) {
-		t.pluto.runs.Add(-1)
-	}
-}
-
 // ---- a T6 game ----
 
 // t6Game is the engine (game.go) of a T6 room's game: Plutonium's server, not BO1Zombies.exe.
 type t6Game struct {
-	pluto   *t6Copy
-	entered atomic.Bool // it runs from the server's copy of Plutonium (enter)
-	mapName string      // one of t6Maps
-	players int         // how many players it waits for before round 1 (zombies_minplayers)
-	// waits is how long the game waits for the other players once the first is in, before it starts without them
-	// (t6Prepare: sv_connectTimeout). The server waits as long before it calls the game off (loadTimeout), so the
-	// server's deadline comes first.
-	waits    time.Duration
-	size     int    // the most players it takes (sv_maxclients)
-	password string // the password a client joins it with (g_password)
-	rcon     string // its remote console's password, which only the server has
+	plutoGame
 	// teams has the names that the players of each team play under, in a game of Grief, for the server's script to put
 	// them in their teams (t6Script). It is empty in a game of another mode.
 	teams [2][]string
 	mods  []string // the mods it has, as its room has them (room.mods), for the server's script (t6ModDvar)
-	// status is called with the clients that the game's status lists, each second that the game answers. A client is
-	// listed by the address the game sees it at, which is a seat's address.
-	status func([]pcClient)
-	send   chan string // lines for its remote console (game.command)
-	// updated is set once the server's copy of Plutonium is up to date for this game (t6Prepare). Until then the
-	// launchers are not sent the game (launcherPlay), because they match the revision of the server's copy. changed,
-	// when set, is called then, to wake the launchers' calls.
-	updated atomic.Bool
-	changed func()
 }
 
-func newT6Game(pluto *t6Copy, mapName string, players, size int, waits time.Duration, password string,
+func newT6Game(pluto *plutoCopy, mapName string, players, size int, waits time.Duration, password string,
 	mods []string) *t6Game {
-	return &t6Game{pluto: pluto, mapName: mapName, players: players, size: size, waits: waits, password: password,
-		mods: mods, rcon: randomHex(16), send: make(chan string, 16)}
+	return &t6Game{plutoGame: newPlutoGame(pluto, mapName, players, size, waits, password), mods: mods}
 }
 
 // t6ModDvar returns the dvar that tells the server's script of a mod that a T6 game has, and the dvar's value: 1 for
@@ -396,7 +277,7 @@ func t6ModDvar(name string) (dvar, value string) {
 }
 
 // t6Own lists what a T6 game's home has of its own in storage/t6. Everything else in the home is a link to the
-// server's copy of Plutonium (t6Prepare).
+// server's copy of Plutonium (plutoHome).
 var t6Own = []string{"main", "players", "demos", "gamesettings", "scripts", "lobby.cfg"}
 
 // t6Script is the server's script in a T6 game. Plutonium's server loads it from the scripts in its folder
@@ -1055,20 +936,13 @@ lobby_game_over()
 }
 `
 
-// t6Prepare makes the game's home a Plutonium folder, which the game runs from. It first brings the server's copy of
-// Plutonium up to date, unless another game runs from the copy (enter). Everything the game only reads is a link to
-// that copy, so that a game that is taken over can change nothing that another game runs. The home's own files are
-// what the game writes (its logs, in main), its two config files, and the server's script (t6Script).
+// t6Prepare makes the game's home a Plutonium folder, which the game runs from (plutoHome), with its two config files
+// and the server's script (t6Script).
 //
-// The first config, lobby.cfg, sets the game up. The game's command line execs it. It sets how many players join the
-// game and with what password. It gives the remote console a password that only the server has. The remote console
-// has no rate limit, because the server asks for the status each second, and its use is not printed (rcon_prints 0).
-// The config turns off votes and recording. It also sets how long the game waits for its players. Plutonium's script
-// (scripts/zm/ranked.gsc) starts the game without the missing players sv_connectTimeout after the first is in, and
-// they then watch round 1 as spectators. sv_connectTimeout is 90 seconds unless set. The config sets it to the
-// server's own wait (t6Game.waits), so that the game starts with everyone or the server calls it off. The value is
-// at least those 90 seconds, because the game also drops a client that loads for longer, and at most 1800, the most
-// the game accepts.
+// The first config, lobby.cfg, sets the game up. The game's command line execs it. It has the settings of any game on
+// Plutonium (plutoConfig), and turns off votes and recording. Plutonium's script (scripts/zm/ranked.gsc) has the game
+// wait for zombies_minplayers players, and starts it without the missing players sv_connectTimeout after the first is
+// in: they then watch round 1 as spectators.
 //
 // In Grief, the config also names the players of each team (t6Game.teams), for the server's script (t6Script). The
 // names are separated by slashes, which no name has (rooms.go: nameUnsafe). The config also sets a dvar for each mod
@@ -1083,20 +957,12 @@ func (g *game) t6Prepare(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("%s is no T6 map", t.mapName)
 	}
-	if err := t.enter(ctx); err != nil {
-		return err
-	}
-	if t.updated.Store(true); t.changed != nil {
-		t.changed()
-	}
-	copyDir, err := filepath.Abs(t.pluto.Dir)
+	storage, err := g.plutoHome(ctx, &t.plutoGame, t6, t6Own)
 	if err != nil {
 		return err
 	}
-	storage := filepath.Join(g.home, "storage", "t6")
 	scripts := filepath.Join(storage, "scripts", "zm")
-	for _, dir := range []string{filepath.Join(g.home, "storage"), storage, filepath.Join(storage, "gamesettings"),
-		filepath.Dir(scripts), scripts} {
+	for _, dir := range []string{filepath.Join(storage, "gamesettings"), filepath.Dir(scripts), scripts} {
 		if err := g.mkdir(dir); err != nil {
 			return err
 		}
@@ -1104,35 +970,11 @@ func (g *game) t6Prepare(ctx context.Context) error {
 	if err := os.WriteFile(filepath.Join(scripts, "lobby.gsc"), []byte(t6Script), 0o644); err != nil {
 		return err
 	}
-	links := []string{"bin", "games", "storage/demonware"}
-	entries, err := os.ReadDir(filepath.Join(copyDir, "storage", "t6"))
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if !slices.Contains(t6Own, e.Name()) {
-			links = append(links, "storage/t6/"+e.Name())
-		}
-	}
-	for _, name := range links {
-		name = filepath.FromSlash(name)
-		if err := os.Symlink(filepath.Join(copyDir, name), filepath.Join(g.home, name)); err != nil {
-			return err
-		}
-	}
-	cfg := fmt.Sprintf(`// zombies-server's, for room %s
-sv_maxclients %d
-zombies_minplayers %d
-sv_connectTimeout %d
-g_password "%s"
-rcon_password "%s"
-rcon_rate_limit 0
-rcon_prints 0
+	cfg := g.plutoConfig(&t.plutoGame) + fmt.Sprintf(`zombies_minplayers %d
 g_allowVote 0
 demo_enabled 0
-sv_hostname "Room %s"
 sv_maprotation "execgts lobby_gts.cfg map %s"
-`, g.name, t.size, t.players, min(max(int(t.waits.Seconds()), 90), 1800), t.password, t.rcon, g.name, m.zone)
+`, t.players, m.zone)
 	for i, names := range t.teams {
 		if len(names) > 0 {
 			cfg += fmt.Sprintf("set zombies_team_%d \"%s\"\n", i+1, strings.Join(names, "/"))
@@ -1159,29 +1001,8 @@ ui_zm_mapstartlocation "%s"
 	return os.WriteFile(filepath.Join(storage, "gamesettings", "lobby_gts.cfg"), []byte(gts), 0o640)
 }
 
-// t6Args returns the game's command line after the wine command. Plutonium's bootstrapper, run from the game's home,
-// starts T6's Zombies on the game files as a dedicated server in LAN mode. The game listens on its port, and only on
-// the address g.ip when that is set (127.0.0.1 for a room's game).
-func (g *game) t6Args() []string {
-	args := []string{filepath.FromSlash(bootstrapper), "t6zm", winePath(g.dir), "-dedicated", "-lan",
-		"+set", "net_port", strconv.Itoa(g.port)}
-	if g.ip != "" {
-		args = append(args, "+set", "net_ip", g.ip)
-	}
-	return append(args, "+exec", "lobby.cfg", "+map_rotate")
-}
-
-// Plutonium's server prints in colour, and it prints its prompt before each line.
-var (
-	ansiCode    = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
-	t6Prompt    = regexp.MustCompile(`^(Plutonium r\d+ > ?)+`)
-	t6StatusRow = regexp.MustCompile(`^\s*\d+\s+-?\d+\s`)
-)
-
-// t6Line returns a line of the game's output as the log has it: the text without the colours and the prompt.
-func t6Line(line string) string {
-	return strings.TrimSpace(t6Prompt.ReplaceAllString(strings.TrimSpace(ansiCode.ReplaceAllString(line, "")), ""))
-}
+// t6Args returns the game's command line after the wine command, which starts T6's Zombies (plutoArgs).
+func (g *game) t6Args() []string { return g.plutoArgs("t6zm") }
 
 // t6StatusLine parses a line of the game's answer to the status command. status reports whether the line is part of
 // that answer at all. client reports whether the line lists a client, which is then c:
@@ -1198,7 +1019,7 @@ func t6StatusLine(line string) (c pcClient, client, status bool) {
 	switch {
 	case strings.HasPrefix(line, "map:"), strings.HasPrefix(line, "num score"), strings.HasPrefix(line, "--- ---"):
 		return c, false, true
-	case !t6StatusRow.MatchString(line):
+	case !plutoStatusRow.MatchString(line):
 		return c, false, false
 	}
 	f := strings.Fields(line)
@@ -1218,20 +1039,6 @@ func t6StatusLine(line string) (c pcClient, client, status bool) {
 		c.name = strings.Join(f[5:len(f)-4], " ")
 	}
 	return c, true, true
-}
-
-// t6Gap is the least time between two packets to a T6 game's remote console. The game takes one of them in each of its
-// server's frames, which are 50 ms, and drops any other that came in the same one, whoever sent it and whatever it
-// asks, with no rate limit set (t6Prepare). Without a gap, one command in forty came too soon after the server's own
-// status, and was lost: a player who left their room was not kicked. Two frames leave room for one that takes longer.
-// Tests lower it, as they do watchEvery.
-var t6Gap = 100 * time.Millisecond
-
-// t6Watch is a T6 game's watch (engine.watch) and also its console. Plutonium's server reads no console on stdin
-// under Wine, so the server talks to the game's remote console (rconWatch).
-func (g *game) t6Watch(done <-chan struct{}, silent chan<- time.Duration) {
-	t := g.t6()
-	g.rconWatch(rcon{password: t.rcon, send: t.send, status: t.status, parse: t6StatusLine, gap: t6Gap}, done, silent)
 }
 
 // t6Perk is the name of a persistent upgrade as the game's scripts have it, such as jugg or multikill_headshots.

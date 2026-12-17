@@ -237,7 +237,9 @@ func TestT7Names(t *testing.T) {
 	ann, bob, cy := seatOf("Ann", home, 1), seatOf("Bob of the long name", home, 2), seatOf("Cy", away, 3)
 	rg := &roomGame{g: g, seats: []*seat{ann, bob, cy}}
 	r.game = rg
-	client := func(s *seat, name string) pcClient { return pcClient{s.slot, name, s.local.String(), true} }
+	client := func(s *seat, name string) pcClient {
+		return pcClient{slot: s.slot, name: name, address: s.local.String(), in: true}
+	}
 	told := func(clients ...pcClient) []string {
 		t.Helper()
 		l.t7Names(r, rg, clients)
@@ -316,12 +318,12 @@ func TestT7NamesTheNextClientOfASlot(t *testing.T) {
 	}
 	// Ann's game is in slot 2, under another name than hers
 	ann.in = true
-	if lines := told(pcClient{2, "Gimmeh", ann.local.String(), true}); !slices.Equal(lines, []string{`set zombies_name_2 "Ann"`}) {
+	if lines := told(pcClient{slot: 2, name: "Gimmeh", address: ann.local.String(), in: true}); !slices.Equal(lines, []string{`set zombies_name_2 "Ann"`}) {
 		t.Fatalf("the game was told %q", lines)
 	}
 	// Ann's game is gone, and Bob's has its slot by the next status: the script may have named it Ann meanwhile
 	ann.in, ann.left, bob.in = false, true, true
-	mine := pcClient{2, "Bob", bob.local.String(), true}
+	mine := pcClient{slot: 2, name: "Bob", address: bob.local.String(), in: true}
 	if lines := told(mine); !slices.Equal(lines, []string{`set zombies_name_2 "Bob"`}) {
 		t.Fatalf("the game was told %q of the slot's next client", lines)
 	}
@@ -341,7 +343,7 @@ func TestT7NamesTheNextClientOfASlot(t *testing.T) {
 		t.Fatalf("the game was told %q of a client in a slot that it was told a name for", lines)
 	}
 	// a client in a slot that the game was told no name for keeps its own, untold
-	other := pcClient{3, "Bob", bob.local.String(), true}
+	other := pcClient{slot: 3, name: "Bob", address: bob.local.String(), in: true}
 	if lines := told(other); !slices.Equal(lines, []string{`set zombies_name_2 ""`}) {
 		t.Fatalf("the game was told %q, with the client in another slot", lines)
 	}
@@ -494,11 +496,11 @@ func TestT7StatusLine(t *testing.T) {
 		{line: "--- ----- ---- ---------------- ---------------- ------------------------ ------ ", status: true},
 		{line: "Server is not running.", status: true},
 		{fmt.Sprintf(row, 0, 1500, "32", "110000112345678", "Ann", "127.1.0.1:28960", -1234),
-			pcClient{0, "Ann", "127.1.0.1:28960", true}, true, true},
+			pcClient{slot: 0, name: "Ann", address: "127.1.0.1:28960", in: true}, true, true},
 		{fmt.Sprintf(row, 3, 0, "CNCT", "1100001aabbccdd", "Ann B", "127.1.0.7:28960", 4321),
-			pcClient{3, "Ann B", "127.1.0.7:28960", false}, true, true},
+			pcClient{slot: 3, name: "Ann B", address: "127.1.0.7:28960", in: false}, true, true},
 		{fmt.Sprintf(row, 1, 0, "999", "1100001aabbccdd", "Cy", "127.1.0.8:28960", 4321),
-			pcClient{1, "Cy", "127.1.0.8:28960", false}, true, true},
+			pcClient{slot: 1, name: "Cy", address: "127.1.0.8:28960", in: false}, true, true},
 		{line: fmt.Sprintf(row, 2, 0, "0", "bot0", "bot2", "bot", 0)},
 		{line: "zombies_lobby: round 2"},
 		{line: `Unknown command "clientkick"`},

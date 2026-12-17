@@ -4,7 +4,8 @@
 // their profile shows (playLine). A Black Ops II room's game is always played on the player's PC, in their own copy of
 // Plutonium, which the launcher starts into the room's game. A player can also join by hand, with a line for the
 // game's console (t6Console). A Black Ops III room's game is played on the player's PC too, on BOIII, which the
-// launcher starts and joins to the room's game as well, and which a player can join by hand too (t7Console).
+// launcher starts and joins to the room's game as well, and which a player can join by hand too (t7Console). So is the
+// game of a Black Ops room whose host picked Plutonium over the browser, as a Black Ops II room's is.
 import type { Room, View, You } from './api';
 import type { MainButton } from './controls';
 import { canRun } from './engine';
@@ -31,9 +32,10 @@ export const playLine = (): string =>
   'Play.bat ' + location.hostname + (udpPort() ? ':' + udpPort() : '') + ' ' + (me.key || '');
 
 /**
- * The line that joins a Black Ops II room's game by hand, for the console of the player's game, which Plutonium
- * started in LAN mode. It gives the room's password, which is the same for each of the room's games, and connects.
- * It sets no name: the game's console has no command for it. The game plays under the name it started with.
+ * The line that joins a Black Ops II room's game by hand, or the game of a room that plays Black Ops on Plutonium, for
+ * the console of the player's game, which Plutonium started in LAN mode. It gives the room's password, which is the
+ * same for each of the room's games, and connects. It sets no name: the game's console has no command for it. The game
+ * plays under the name it started with.
  */
 export const t6Console = (room: Room): string =>
   'password ' + room.password + ';connect ' + location.hostname + ':' + (udpPort() || location.port || 3075);

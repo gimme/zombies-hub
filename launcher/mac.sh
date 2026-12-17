@@ -12,7 +12,7 @@
 # "bash ~/Library/Application\ Support/Zombies\ Launcher/zombies-launcher-mac.sh":
 #
 #   setup [<game folder>]           install the launcher, or bring it up to date; with no command, the script does this
-#   folder <game folder>            point the launcher at a copy of Black Ops II, or of Black Ops III
+#   folder <game folder>            point the launcher at a copy of Black Ops, Black Ops II or Black Ops III
 #   link <link>                     start the launcher with a link, as a room's Connect button or Play local does
 #   game [<name>]                   start Black Ops II by hand, without the launcher
 #   check <host>[:<port>]           see whether the launcher reaches a server, from Terminal and through the app
@@ -269,7 +269,9 @@ wine_env() {
 # from a binary profile. Without one in Plutonium's folder it takes the one in the game's folder, and a profile from a
 # Windows PC may ask for 8x, which an Apple GPU can't do: the game then crashes as it starts. A profile of zeros in
 # Plutonium's folder makes the game detect its own instead, and replace it (plutonium-mac-aio's lib/games.sh:
-# bo2_prepare).
+# bo2_prepare). Black Ops picks its settings as it first starts, shadows among them, with which it froze on a Mac
+# (bo1_seed there). A first config with the settings that plutonium-mac-aio gives it keeps it from that, where it has
+# none. The game writes the rest of the file as it ends.
 profile() {
     local mode file
     mkdir -p "$plutonium/storage/t6/players"
@@ -277,24 +279,32 @@ profile() {
         file=$plutonium/storage/t6/players/hardware_$mode.chp
         [ -f "$file" ] || head -c 4096 /dev/zero > "$file"
     done
+    file=$plutonium/storage/t5/players/config.cfg
+    if [ ! -f "$file" ]; then
+        mkdir -p "$plutonium/storage/t5/players"
+        printf 'seta %s "%s"\n' com_first_time_pc 0 com_recommendedSet 1 sm_enable 0 r_aaSamples 2 \
+            r_blur_allowed 0 r_distortion 0 com_maxfps 0 > "$file"
+    fi
 }
 
 # win_path prints a Mac folder as a program in Wine sees it: Wine's drive Z is the Mac's whole disk.
 win_path() { printf 'Z:%s\n' "$1" | tr / '\\'; }
 
-# has_t6 and has_t7 are the launcher's own tests of a copy of Black Ops II and of Black Ops III (title.go: titleT6,
-# titleT7).
+# has_t5, has_t6 and has_t7 are the launcher's own tests of a copy of Black Ops, of Black Ops II and of Black Ops III
+# (title.go: titleT5, titleT6, titleT7).
+has_t5() { [ -f "$1/zone/Common/common_zombie.ff" ] && [ -f "$1/binkw32.dll" ]; }
 has_t6() { [ -f "$1/zone/all/patch_zm.ff" ] && [ -f "$1/binkw32.dll" ]; }
 has_t7() { [ -f "$1/zone/zm_common.ff" ] && [ -f "$1/BlackOps3.exe" ]; }
 
-# game_folder prints dir as a full path, when it is a copy of Black Ops II or of Black Ops III that the game can read.
+# game_folder prints dir as a full path, when it is a copy of one of the three games that the game can read.
 # The game reads no file under a folder with a letter other than plain ASCII (files.go: plain).
 game_folder() {
     local dir=$1
     [ -d "$dir" ] || die "there is no folder $dir"
     dir=$(cd "$dir" && pwd)
-    has_t6 "$dir" || has_t7 "$dir" || die "$dir is not the folder of Black Ops II or of Black Ops III. It is the" \
-        "folder with t6zm.exe or BlackOps3.exe in it, and zone."
+    has_t5 "$dir" || has_t6 "$dir" || has_t7 "$dir" ||
+        die "$dir is not the folder of Black Ops, Black Ops II or Black Ops III. It is the folder with BlackOps.exe," \
+            "t6zm.exe or BlackOps3.exe in it, and zone."
     if printf %s "$dir" | LC_ALL=C grep -q '[^ -~]'; then
         die "the game can't read $dir: the path has a character other than A to Z. Move the game's folder."
     fi
@@ -302,11 +312,13 @@ game_folder() {
 }
 
 # set_folder makes dir, which game_folder printed, the player's own copy of the game that it is a copy of: it puts
-# the folder into the launcher's config as "t6" or "t7" (config.go), which is launcher.json as Go writes it, a member
-# to a line. It keeps the config's other members. It also notes a folder of Black Ops II for game.
+# the folder into the launcher's config as "t5", "t6" or "t7" (config.go), which is launcher.json as Go writes it, a
+# member to a line. It keeps the config's other members. It also notes a folder of Black Ops II for game.
 set_folder() {
     local dir=$1 key=t6 game="Black Ops II" value file=$launcher_dir/launcher.json
-    if ! has_t6 "$dir"; then
+    if has_t5 "$dir"; then
+        key=t5 game="Black Ops"
+    elif ! has_t6 "$dir"; then
         key=t7 game="Black Ops III"
     fi
     value=$(win_path "$dir" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g') # as a JSON string

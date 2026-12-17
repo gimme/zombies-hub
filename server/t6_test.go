@@ -43,14 +43,19 @@ import (
 // say its line of the scoreboard ("left"), as the line would be a round later.
 // Any other packet comes back as it is. With FAKE_T6_DEAF in its environment it answers nothing on its remote
 // console, as a game that is deaf to it.
+//
+// It is Plutonium's server of Black Ops too (t5pluto.go), when its command line starts that game's program (t5sp): its
+// config is then in storage/t5, and its status lists the clients as that game's does.
 func fakeT6(port string) {
+	t5sp := slices.Contains(os.Args, "t5sp")
+	of := map[bool]string{false: "t6", true: "t5"}[t5sp]
 	say := func(text string) {
 		fmt.Printf("\x1b[38;2;255;255;255m\x1b[2K\x1b[38;2;243;111;26mPlutonium r1 > \x1b[38;2;255;255;255m%s\n", text)
 	}
-	cfg, err := os.ReadFile(filepath.Join("storage", "t6", "lobby.cfg"))
+	cfg, err := os.ReadFile(filepath.Join("storage", of, "lobby.cfg"))
 	found := regexp.MustCompile(`rcon_password "(\w+)"`).FindSubmatch(cfg)
 	if err != nil || found == nil {
-		fmt.Println("no remote console password in storage/t6/lobby.cfg:", err)
+		fmt.Println("no remote console password in lobby.cfg of storage/"+of+":", err)
 		os.Exit(1)
 	}
 	password := string(found[1])
@@ -82,7 +87,8 @@ func fakeT6(port string) {
 		}
 	}
 	names := map[string]string{}
-	loading := map[string]bool{} // the clients that are on their way in, by address
+	qports := map[string]string{} // each client's, by address, in a game of Black Ops
+	loading := map[string]bool{}  // the clients that are on their way in, by address
 	buf := make([]byte, 2048)
 	for {
 		n, from, err := conn.ReadFrom(buf)
@@ -114,6 +120,11 @@ func fakeT6(port string) {
 						ping := "30"
 						if loading[address] {
 							ping = "CNCT"
+						}
+						if t5sp {
+							status += fmt.Sprintf("%3d %5d %4s %6s %-15s %7d %-21s %5s %5d\n", i, 500, ping, "40225",
+								name+"^7", 0, address, cmp.Or(qports[address], "-9631"), 25000)
+							continue
 						}
 						status += fmt.Sprintf("%3d %5d %3d %4s %-32s %-16s %7d %-21s %6d %5d\n", i, 500, 0, ping,
 							"9240", name, 0, address, -1234, 25000)
@@ -150,6 +161,14 @@ func fakeT6(port string) {
 		_, connects := strings.CutPrefix(text, `connect "`)
 		if name := regexp.MustCompile(`\\name\\([^\\"]*)`).FindStringSubmatch(text); oob && connects && name != nil {
 			names[from.String()] = name[1]
+		}
+		if qport := regexp.MustCompile(`\\qport\\([^\\"]*)`).FindStringSubmatch(text); oob && connects && t5sp && qport != nil {
+			// a connect from where the game has a client already, as Plutonium's server of Black Ops answers it
+			if slices.Contains(clients, from.String()) {
+				reply("error\nEXE_ERR_QPORT")
+				continue
+			}
+			qports[from.String()] = qport[1]
 		}
 		switch {
 		case oob && isRound:
@@ -212,7 +231,12 @@ var plutoniumFiles = map[string]string{
 	bootstrapper:                       "the bootstrapper",
 	"bin/steam_api64.dll":              "a dll",
 	"games/t6zm.exe":                   "T6's Zombies",
+	"games/t5sp.exe":                   "Black Ops' campaign and Zombies",
 	"games/iw5mp.exe":                  "another game",
+	"storage/t5/zone/plutonium_ui.ff":  "a zone of Black Ops'",
+	"storage/t5/raw/a.txt":             "a file of Black Ops'",
+	"storage/t5/raw/scripts/mp/b.gsc":  "a script of multiplayer's",
+	"storage/t5/raw/scripts/sp/c.gsc":  "a script of Zombies'",
 	"storage/t6/zone/zm_patch.ff":      "a zone",
 	"storage/t6/raw/scripts/zm/a.gsc":  "a script",
 	"storage/demonware/zm/playlists":   "playlists",
@@ -230,11 +254,11 @@ func TestT6StatusLine(t *testing.T) {
 		{line: "num score bot ping guid                             name             lastmsg address", status: true},
 		{line: "--- ----- --- ---- -------------------------------- ---------------- ------- -------", status: true},
 		{fmt.Sprintf(row, 0, 1500, 0, "32", "9240", "Ann", 0, "127.1.0.1:28960", -1234, 25000),
-			pcClient{0, "Ann", "127.1.0.1:28960", true}, true, true},
+			pcClient{slot: 0, name: "Ann", address: "127.1.0.1:28960", in: true}, true, true},
 		{fmt.Sprintf(row, 3, 0, 0, "CNCT", "59567", "Ann B", 50, "127.1.0.7:28960", 4321, 25000),
-			pcClient{3, "Ann B", "127.1.0.7:28960", false}, true, true},
+			pcClient{slot: 3, name: "Ann B", address: "127.1.0.7:28960", in: false}, true, true},
 		{fmt.Sprintf(row, 1, 0, 0, "999", "59567", "Cy", 50, "127.1.0.8:28960", 4321, 25000),
-			pcClient{1, "Cy", "127.1.0.8:28960", false}, true, true},
+			pcClient{slot: 1, name: "Cy", address: "127.1.0.8:28960", in: false}, true, true},
 		{line: fmt.Sprintf(row, 2, 0, 1, "0", "0", "bot2", 0, "bot", 0, 0), status: true},
 		{line: `"sv_hostname" is: "Room ABCD^7" default: "BlackOpsPublic^7"`},
 		{line: `Unknown command "clientkick"`},
@@ -255,7 +279,7 @@ func TestT6Line(t *testing.T) {
 		"client 'Ann' connected":                 "client 'Ann' connected",
 		"Plutonium r5369 > Plutonium r5369 > hi": "hi",
 	} {
-		if got := t6Line(line); got != want {
+		if got := plutoLine(line); got != want {
 			t.Errorf("%q: %q", line, got)
 		}
 	}
@@ -287,22 +311,22 @@ func TestT6ClientSends(t *testing.T) {
 // A T6 client's connect, which waits for its turn, and the name it plays under.
 func TestT6Connect(t *testing.T) {
 	type connect struct {
-		name string
-		ok   bool
+		name, qport string
+		ok          bool
 	}
 	for packet, want := range map[string]connect{
-		"\xff\xff\xff\xff" + `connect "\protocol\2089\name\Ann B\qport\123"`: {"Ann B", true},
-		"\xff\xff\xff\xff" + `CONNECT "\NAME\Ann"`:                           {"Ann", true},
-		"\xff\xff\xff\xff\n connect\t" + `"\name\Ann"`:                       {"Ann", true},
-		"\xff\xff\xff\xff" + `connect \name\Ann`:                             {"Ann", true},
-		"\xff\xff\xff\xff" + `connect 1 "\name\Ann"`:                         {"Ann", true},
-		"\xff\xff\xff\xff" + `connect "\protocol\2089" \name\Ann`:            {"", true},
-		"\xff\xff\xff\xffconnect":                                            {"", true},
-		"\xff\xff\xff\xffconnectReq":                                         {"", false},
-		"\xff\xff\xff\xff" + `getchallenge 0 "offline" 5369`:                 {"", false},
-		"\x05\x00\x00\x00" + `connect "\name\Ann"`:                           {"", false},
+		"\xff\xff\xff\xff" + `connect "\protocol\2089\name\Ann B\qport\123"`: {"Ann B", "123", true},
+		"\xff\xff\xff\xff" + `CONNECT "\NAME\Ann"`:                           {"Ann", "", true},
+		"\xff\xff\xff\xff\n connect\t" + `"\name\Ann"`:                       {"Ann", "", true},
+		"\xff\xff\xff\xff" + `connect \name\Ann`:                             {"Ann", "", true},
+		"\xff\xff\xff\xff" + `connect 1 "\name\Ann"`:                         {"Ann", "", true},
+		"\xff\xff\xff\xff" + `connect "\protocol\2089" \name\Ann`:            {"", "", true},
+		"\xff\xff\xff\xffconnect":                                            {"", "", true},
+		"\xff\xff\xff\xffconnectReq":                                         {"", "", false},
+		"\xff\xff\xff\xff" + `getchallenge 0 "offline" 5369`:                 {"", "", false},
+		"\x05\x00\x00\x00" + `connect "\name\Ann"`:                           {"", "", false},
 	} {
-		if name, ok := pcConnect([]byte(packet)); name != want.name || ok != want.ok {
+		if name, qport, ok := pcConnect([]byte(packet)); name != want.name || qport != want.qport || ok != want.ok {
 			t.Errorf("%q: %q, %v", packet, name, ok)
 		}
 	}
@@ -345,14 +369,14 @@ func t6LobbyAndUpdater(t *testing.T) (*lobby, string, *plutoniumtest.Updater) {
 	l.gamePorts = append(l.gamePorts, freePort(t))
 	revision := 1
 	updater := plutoniumtest.Serve(t, plutoniumFiles, &revision)
-	pluto := &t6Copy{Copy: &plutonium.Copy{Dir: filepath.Join(t.TempDir(), "plutonium"), URL: updater.URL,
+	pluto := &plutoCopy{Copy: &plutonium.Copy{Dir: filepath.Join(t.TempDir(), "plutonium"), URL: updater.URL,
 		Needs: plutonium.T6, Client: updater.Client, State: "zombies-server-files.json"}}
 	root := t.TempDir()
 	l.t6().pluto = pluto
 	l.t6().newGame = func(code, mapName string, port, players int, password string, mods []string) *game {
 		return &game{name: code, wine: os.Args[0], dir: root, home: filepath.Join(root, "home", strconv.Itoa(port)),
 			logDir: filepath.Join(root, "logs"), ip: "127.0.0.1", port: port, output: io.Discard,
-			engine:       newT6Game(pluto, mapName, players, l.sizeFor(mapName), l.loadTimeout, password, mods),
+			engine:       newT6Game(pluto, mapName, players, l.sizeFor(mapName, false), l.loadTimeout, password, mods),
 			startTimeout: time.Minute, quietTimeout: time.Minute}
 	}
 	certs := &certificates{}
@@ -1880,7 +1904,7 @@ func TestGameOverText(t *testing.T) {
 }
 
 // A T6 game's remote console takes one packet a frame, and drops any other that came in the same one. So the server
-// sends lines that its console is given at once one after the other, with t6Gap between them, and the game has them all.
+// sends lines that its console is given at once one after the other, with plutoGap between them, and the game has them all.
 func TestT6ConsoleSpacesItsLines(t *testing.T) {
 	l, tokens, _ := t6Up(t, "Ann", "Bob")
 	code := l.viewOf(tokens[0]).Room.Code
@@ -1898,7 +1922,7 @@ func TestT6ConsoleSpacesItsLines(t *testing.T) {
 		return bytes.Count(text, []byte("got: say line ")) == lines
 	})
 	// the time since before the first was sent: a machine that is slow adds to it, and takes nothing away
-	if took, least := time.Since(began), (lines-1)*t6Gap; took < least {
+	if took, least := time.Since(began), (lines-1)*plutoGap; took < least {
 		t.Errorf("the game had %d lines after %v, which is less than the gaps between them: %v", lines, took, least)
 	}
 }

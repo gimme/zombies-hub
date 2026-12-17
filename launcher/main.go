@@ -1,8 +1,9 @@
 // zombies-launcher is the launcher, Zombies Launcher. It starts a game on a player's PC and joins their room's game on
 // a Zombies server (server/launcher.go): Black Ops II, on Plutonium, or Black Ops III, on BOIII (title.go). A browser
-// can't do that: such a room's game is the game's own server, and its players join it from their own PCs. What
-// follows says it of Black Ops II, and is as true of Black Ops III but where it names Plutonium: that game's part is
-// in boiii.go. The launcher's releases are on GitHub
+// can't do that: such a room's game is the game's own server, and its players join it from their own PCs. So it does
+// for Black Ops, in a room whose host picked Plutonium for it, where the browser plays it otherwise. What follows says
+// it of Black Ops II, and is as true of the other two, but of Black Ops III where it names Plutonium: that game's part
+// is in boiii.go. The launcher's releases are on GitHub
 // (.github/workflows/launcher.yml), and the room's page links to the latest release's setup program
 // (zombies-launcher-setup.exe). The player runs it once by hand. It then copies itself to its folder
 // (%LOCALAPPDATA%\Zombies Launcher), registers the links of its scheme with Windows, and adds itself to the PC's list
@@ -1043,7 +1044,7 @@ func (la *launcher) haveClient(ctx context.Context, srv *server, play *launchera
 	if la.title() == titleT7 {
 		return la.haveBoiii(ctx, srv)
 	}
-	return la.matchPlutonium(ctx, srv, info(play, titleT6).Plutonium)
+	return la.matchPlutonium(ctx, srv, info(play, la.title()).Plutonium)
 }
 
 // matchPlutonium makes sure that the PC's copy of Plutonium can join the server's games. A room's game accepts only
@@ -1053,7 +1054,7 @@ func (la *launcher) haveClient(ctx context.Context, srv *server, play *launchera
 // the same before each game, so the two then match. When the server states no revision (0: it has no copy yet), the
 // launcher has nothing to match and updates its copy.
 func (la *launcher) matchPlutonium(ctx context.Context, srv *server, revision int) error {
-	c := &plutonium.Copy{Dir: la.plutonium, Needs: plutonium.T6, State: "zombies-launcher-files.json"}
+	c := &plutonium.Copy{Dir: la.plutonium, Needs: plutonium.Both, State: "zombies-launcher-files.json"}
 	if revision != 0 && c.Revision() == revision && c.Complete() {
 		return nil
 	}
@@ -1067,9 +1068,10 @@ func (la *launcher) matchPlutonium(ctx context.Context, srv *server, revision in
 	return nil
 }
 
-// getPlutonium brings the PC's copy of Plutonium up to date, for T6's Zombies.
+// getPlutonium brings the PC's copy of Plutonium up to date, for the titles that play on it. The copy has the files of
+// both (plutonium.Both), whichever the player plays.
 func (la *launcher) getPlutonium(ctx context.Context) error {
-	c := &plutonium.Copy{Dir: la.plutonium, URL: la.manifest, Needs: plutonium.T6, Client: la.client,
+	c := &plutonium.Copy{Dir: la.plutonium, URL: la.manifest, Needs: plutonium.Both, Client: la.client,
 		State: "zombies-launcher-files.json",
 		Fetching: func(files int, bytes int64) {
 			la.say("Getting Plutonium from its own servers: %d files, %.0f MB...", files, float64(bytes)/1e6)
@@ -1106,19 +1108,20 @@ func sentence(err error) string {
 // launch starts the player's game, which joins the room's game: play.Game. The server brought its copy of Plutonium
 // up to date for that game. When that gave the server another revision, the PC's copy follows first
 // (matchPlutonium). launch returns the folder that the game started from, and the room's game that the player's game
-// is on its way into: play.Game for Black Ops II, whose command line joins it. Black Ops III starts at its menu, and
-// joins once a line is typed into its console (launchBoiii): to is nil, and stayWith has the line typed.
+// is on its way into: play.Game for a game on Plutonium, whose command line joins it. Black Ops III starts at its
+// menu, and joins once a line is typed into its console (launchBoiii): to is nil, and stayWith has the line typed.
 func (la *launcher) launch(ctx context.Context, srv *server, l link, play *launcherapi.Play, dir string) (g game, from string, to *launcherapi.Game, err error) {
 	if la.title() == titleT7 {
 		g, from, err = la.launchBoiii(ctx, srv, play, dir)
 		return g, from, nil, err
 	}
-	g, from, err = la.launchT6(ctx, srv, l, play, dir)
+	g, from, err = la.launchPlutonium(ctx, srv, l, play, dir)
 	return g, from, play.Game, err
 }
 
-func (la *launcher) launchT6(ctx context.Context, srv *server, l link, play *launcherapi.Play, dir string) (game, string, error) {
-	if rev := info(play, titleT6).Plutonium; rev != 0 {
+func (la *launcher) launchPlutonium(ctx context.Context, srv *server, l link, play *launcherapi.Play, dir string) (game, string, error) {
+	t := la.title()
+	if rev := info(play, t).Plutonium; rev != 0 {
 		if err := la.matchPlutonium(ctx, srv, rev); err != nil {
 			return nil, "", err
 		}
@@ -1129,7 +1132,7 @@ func (la *launcher) launchT6(ctx context.Context, srv *server, l link, play *lau
 		return nil, "", err
 	}
 	exe := filepath.Join(la.plutonium, filepath.FromSlash(plutonium.Bootstrapper))
-	line, err := commandLine(exe, dir, to.Name, to.Password, l.host+":"+strconv.Itoa(to.Port))
+	line, err := commandLine(t, exe, dir, to.Name, to.Password, l.host+":"+strconv.Itoa(to.Port))
 	if err != nil {
 		return nil, "", err
 	}
@@ -1142,9 +1145,9 @@ func (la *launcher) launchT6(ctx context.Context, srv *server, l link, play *lau
 	}
 	la.started(g)
 	la.launched = true
-	la.tellPlutonium(dir)
+	la.tellPlutonium(t, dir)
 	la.say("")
-	la.say("Black Ops II is starting, and joins the room's game as %s.", to.Name)
+	la.say("%s is starting, and joins the room's game as %s.", t.name, to.Name)
 	return g, dir, nil
 }
 
@@ -1181,7 +1184,7 @@ func (la *launcher) rejoins(play *launcherapi.Play, dir, from string, rev int) b
 	if la.title() == titleT7 {
 		return true
 	}
-	now := info(play, titleT6).Plutonium
+	now := info(play, la.title()).Plutonium
 	return now != 0 && now == rev
 }
 
@@ -1228,7 +1231,7 @@ func (la *launcher) stay(ctx context.Context, srv *server, l link, play *launche
 	return la.stayWith(ctx, srv, l, g, dir, from, to, info(play, la.title()).Plutonium, staying{})
 }
 
-// The launcher starts two titles, and a player may have a game of each open. The launcher is at one title at a time
+// The launcher starts three titles, and a player may have a game of each open. The launcher is at one title at a time
 // (title.go), and stays with that title's game (stayWith). When it goes over to the other title, because the player's
 // room plays that one now, or because they asked for it with Play local, it leaves the game that runs open, and keeps
 // what it knows of it (keep). When it comes back to the title, it stays with that game again, in place of starting a
@@ -1403,7 +1406,7 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 	// sends one packet for it, which the server drops until the room's game is up. A game that started sooner than
 	// the room's game did, as on a fast PC, is so not in it, however long it waits, and nor is one whose packet was
 	// lost on the way. So the launcher has the game ask from its console as soon as the room's game is up, also when
-	// the game's own command line asks (launchT6), and again every joinEvery for as long as the room's game has
+	// the game's own command line asks (launchPlutonium), and again every joinEvery for as long as the room's game has
 	// nothing of the game, joinTries times at most. A line typed into a game that is still starting waits in the
 	// game's console until the game takes it, and a game that asks twice before it gets an answer joins as one that
 	// asks once. Not so a game that the room's game has already, on its way in (Game.Joining): asked again, it leaves
@@ -1446,7 +1449,7 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 			show("")
 		}
 		again := false
-		if t == titleT6 && ok && play.Game != nil && to != nil && play.Game.ID == to.ID && play.Game.Up &&
+		if t.onPlutonium() && ok && play.Game != nil && to != nil && play.Game.ID == to.ID && play.Game.Up &&
 			!play.Game.Joining && !asked && tries < joinTries && time.Since(typed) >= every {
 			// The room's game is up, and has nothing of the player's game. A try that the console can't be reached
 			// for counts as one: the game is not started again for it, as it may be on its way in. The room's button
@@ -1476,7 +1479,7 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 				if status != launching {
 					show("Joining the game")
 				}
-			case t == titleT6 && play.Game.Joining && to != nil && play.Game.ID == to.ID:
+			case t.onPlutonium() && play.Game.Joining && to != nil && play.Game.ID == to.ID:
 				// The player asks, and their game is on its way into this game already: it is left to get in.
 				asked = false
 			case la.rejoin(g, l, play):
@@ -1638,7 +1641,7 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		}
 	} else {
 		exe := filepath.Join(la.plutonium, filepath.FromSlash(plutonium.Bootstrapper))
-		line, err := aloneLine(exe, from, play.Player)
+		line, err := aloneLine(t, exe, from, play.Player)
 		if err != nil {
 			return err
 		}
@@ -1648,12 +1651,12 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		if g, err = la.start(exe, line, la.plutonium); err != nil {
 			return fmt.Errorf("Plutonium couldn't be started: %v\n\n%s", err, la.plutoniumHint())
 		}
-		rev = (&plutonium.Copy{Dir: la.plutonium, Needs: plutonium.T6, State: "zombies-launcher-files.json"}).Revision()
+		rev = (&plutonium.Copy{Dir: la.plutonium, Needs: plutonium.Both, State: "zombies-launcher-files.json"}).Revision()
 	}
 	la.started(g)
 	la.launched = true
-	if t == titleT6 {
-		la.tellPlutonium(from)
+	if t.onPlutonium() {
+		la.tellPlutonium(t, from)
 	}
 	la.say("")
 	la.say("%s is starting at its menu, for you to play as %s.", t.name, gameName(play.Player))
@@ -1690,7 +1693,7 @@ func (la *launcher) launchBoiii(ctx context.Context, srv *server, play *launcher
 
 // havePlutonium makes sure that the PC has Plutonium, for a game alone (alone): a complete copy, of any revision.
 func (la *launcher) havePlutonium(ctx context.Context, srv *server) error {
-	c := &plutonium.Copy{Dir: la.plutonium, Needs: plutonium.T6, State: "zombies-launcher-files.json"}
+	c := &plutonium.Copy{Dir: la.plutonium, Needs: plutonium.Both, State: "zombies-launcher-files.json"}
 	if c.Complete() {
 		return nil
 	}

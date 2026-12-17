@@ -15,18 +15,18 @@ var (
 	launchServer   = regexp.MustCompile(`^[A-Za-z0-9.-]+:[0-9]{1,5}$`)
 )
 
-// commandLine returns the command line that starts the player's game and joins it to a room's game. Plutonium's
-// bootstrapper starts T6's Zombies on the game files in dir, in LAN mode, under the name that the room's game knows
-// the player by. It connects the player's game to the room's game at the address server, with the game's password.
-// LAN mode fits because the room's game is a LAN server: it asks Plutonium's own servers for nothing. The room's
+// commandLine returns the command line that starts the player's game of the title t and joins it to a room's game.
+// Plutonium's bootstrapper starts the title's Zombies (title.program) on the game files in dir, in LAN mode, under the
+// name that the room's game knows the player by. It connects the player's game to the room's game at the address
+// server, with the game's password. LAN mode fits because the room's game is a LAN server: it asks Plutonium's own servers for nothing. The room's
 // page shows the same name, password and address in a line for the game's console, for joining by hand
 // (web/src/windows.ts: t6Console). The game parses the command line itself, so the values that the server and the
 // player's PC put into it are checked: a quote or a plus in the wrong place would be another command.
-func commandLine(exe, dir, name, password, server string) (string, error) {
+func commandLine(t *title, exe, dir, name, password, server string) (string, error) {
 	if _, err := joinAs(name, password, server); err != nil {
 		return "", err
 	}
-	line, err := aloneLine(exe, dir, name)
+	line, err := aloneLine(t, exe, dir, name)
 	if err != nil {
 		return "", err
 	}
@@ -36,12 +36,12 @@ func commandLine(exe, dir, name, password, server string) (string, error) {
 // aloneLine returns the command line that starts the player's game at its menu, to play alone (the lobby's Play
 // offline), as commandLine does but with no room's game to join. In LAN mode the game needs nothing of Plutonium's
 // servers, nor an account there.
-func aloneLine(exe, dir, name string) (string, error) {
+func aloneLine(t *title, exe, dir, name string) (string, error) {
 	dir = strings.TrimRight(dir, `\/`) // a backslash before the closing quote would escape it
 	if strings.ContainsAny(exe+dir, "\"\r\n") || dir == "" {
 		return "", fmt.Errorf("The game can't be started from the folder %q.", dir)
 	}
-	return fmt.Sprintf(`"%s" t6zm "%s" -lan +name "%s"`, exe, dir, gameName(name)), nil
+	return fmt.Sprintf(`"%s" %s "%s" -lan +name "%s"`, exe, t.program, dir, gameName(name)), nil
 }
 
 // consoleLine returns the line that joins a game that runs to a room's game, for the game's console (game.join). It

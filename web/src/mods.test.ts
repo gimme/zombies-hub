@@ -17,6 +17,11 @@ test("a room's mods are those of its title, but for the ones that leave out its 
   expect(ids('t7', '')).toEqual([]);
 });
 
+test('a room that plays Black Ops on Plutonium has no mods', () => {
+  expect(modsOf([grief, cap, start], 't5', '', true)).toEqual([]);
+  expect(modsOf([grief, cap, start], 't5', '', false)).toHaveLength(2);
+});
+
 test('a switch is on when the room names it', () => {
   expect(modValue(['grief'], grief)).toBe(true);
   expect(modValue([], grief)).toBe(false);

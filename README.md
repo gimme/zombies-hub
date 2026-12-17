@@ -2,7 +2,7 @@
 
 A community hub for playing Call of Duty Zombies together, on a dedicated server. Players open the page, group into rooms and start a co-op game. Results and achievements are kept in leaderboards.
 
-- **Black Ops** plays in the browser (Chrome, WebGPU). Each player imports the game files from their own copy of Black Ops, and the browser keeps them. Imported maps can be played offline too.
+- **Black Ops** plays in the browser (Chrome, WebGPU). Each player imports the game files from their own copy of Black Ops, and the browser keeps them. Imported maps can be played offline too. A room's host can have it play on [Plutonium](https://plutonium.pw/) instead, as Black Ops II does.
 - **Black Ops II** plays on [Plutonium](https://plutonium.pw/). The server runs Plutonium's dedicated server, and each player automatically joins from their own PC with the help of a small launcher, which sits in the tray. A Mac with Apple Silicon can play too.
 - **Black Ops III** plays on [BOIII](https://github.com/Ezz-lol/boiii-free). The server runs Steam's dedicated server of the game, and each player joins from their own PC with the same launcher, or from a Mac with Apple Silicon.
 - The server runs in Docker.
@@ -27,7 +27,7 @@ make dev
 
 Then open <http://localhost:3075/> in Chrome. On Windows, run it in Git Bash with Docker Desktop started.
 
-The server downloads the rest by itself: the Black Ops engine ([bo1-zombies](https://github.com/gimme/bo1-zombies)) the first time it starts with Black Ops, Plutonium when the first Black Ops II game starts, and BOIII the first time it starts with Black Ops III.
+The server downloads the rest by itself: the Black Ops engine ([bo1-zombies](https://github.com/gimme/bo1-zombies)) the first time it starts with Black Ops, Plutonium when the first game on it starts, and BOIII the first time it starts with Black Ops III.
 
 ## Documentation
 

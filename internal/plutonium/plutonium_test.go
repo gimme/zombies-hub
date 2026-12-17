@@ -140,3 +140,33 @@ func TestUpdateStaysInItsFolder(t *testing.T) {
 		t.Error("a file outside the copy was written")
 	}
 }
+
+// A copy that a game's files were added to is not complete until an update has fetched them: a launcher that played
+// Black Ops II alone has none of Black Ops'. A copy for both games keeps the files of both.
+func TestCompleteForBothGames(t *testing.T) {
+	now, revision := map[string]string{"games/t5sp.exe": "Black Ops", "storage/t5/zone/plutonium_ui.ff": "its zone"}, 7
+	for name, data := range files {
+		now[name] = data
+	}
+	u := plutoniumtest.Serve(t, now, &revision)
+	c := func(needs []string) *Copy {
+		return &Copy{Dir: filepath.Join(t.TempDir(), "plutonium"), URL: u.URL, Needs: needs, Client: u.Client, State: "files.json"}
+	}
+	one := c(T6)
+	if err := one.Update(context.Background()); err != nil || !one.Complete() {
+		t.Fatalf("a copy for Black Ops II: complete %v, %v", one.Complete(), err)
+	}
+	both := c(Both)
+	both.Dir = one.Dir
+	if both.Complete() {
+		t.Error("a copy with no file of Black Ops is complete for both games")
+	}
+	if err := both.Update(context.Background()); err != nil || !both.Complete() {
+		t.Errorf("a copy for both games: complete %v, %v", both.Complete(), err)
+	}
+	for _, name := range []string{"games/t5sp.exe", "games/t6zm.exe", "storage/t5/zone/plutonium_ui.ff", "storage/t6/zone/zm_patch.ff"} {
+		if !isFile(filepath.Join(both.Dir, filepath.FromSlash(name))) {
+			t.Errorf("a copy for both games has no %s", name)
+		}
+	}
+}

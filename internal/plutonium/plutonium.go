@@ -1,6 +1,6 @@
 // Package plutonium keeps a copy of Plutonium (https://plutonium.pw) up to date from Plutonium's own updater. The
-// server has a copy, which a Black Ops II room's game runs (server/t6.go). A player's PC has a copy, which the
-// launcher starts the player's game from (launcher/).
+// server has a copy, which the game of a room that plays on Plutonium runs (server/plutonium.go). A player's PC has a
+// copy, which the launcher starts the player's game from (launcher/).
 package plutonium
 
 import (
@@ -26,21 +26,29 @@ import (
 // and each of its files by name, with the file's size and SHA-1. The SHA-1 is the file's name under baseUrl.
 // Plutonium's clients update themselves from the manifest when Plutonium's own launcher starts, and a Plutonium
 // server of another revision turns them away ("Your game is outdated"). So the server requests the manifest before
-// each T6 game. The launcher requests it only when the PC's copy is not of the server's revision (Revision).
+// each game on Plutonium. The launcher requests it only when the PC's copy is not of the server's revision (Revision).
 const Manifest = "https://cdn.plutoniummod.com/updater/prod/info.json"
 
 // Bootstrapper is the path, in Plutonium's folder, of the program that starts a Plutonium game.
 const Bootstrapper = "bin/plutonium-bootstrapper-win32.exe"
 
-// T6 lists the files of Plutonium that a T6 Zombies game needs, on a server and on a player's PC alike: Plutonium's
-// programs, T6's Zombies game, and their data.
-var T6 = []string{"bin/", "games/t6zm.exe", "storage/t6/", "storage/demonware/"}
+// T5 and T6 list the files of Plutonium that a Zombies game of Black Ops (T5) and of Black Ops II (T6) needs, on a
+// server and on a player's PC alike: Plutonium's programs, the game's own program with Zombies, and their data. Black
+// Ops has its Zombies in the program of its campaign.
+var (
+	T5 = []string{"bin/", "games/t5sp.exe", "storage/t5/", "storage/demonware/"}
+	T6 = []string{"bin/", "games/t6zm.exe", "storage/t6/", "storage/demonware/"}
+)
+
+// Both lists the files that the two games need (T5, T6). A copy that both play from keeps the files of both at once:
+// Update removes a file of its own that the copy does not need, so a copy kept for one game would lose the other's.
+var Both = slices.Concat(T5, T6[1:])
 
 // Copy is a copy of Plutonium in Dir. Update downloads it from Plutonium's updater and keeps it up to date.
 type Copy struct {
 	Dir    string
 	URL    string   // the manifest's address
-	Needs  []string // the files it keeps, by the start of their names (T6)
+	Needs  []string // the files it keeps, by the start of their names (T5, T6, Both)
 	Client *http.Client
 	// State names the file in Dir where Update records what it left there: the revision, and each file's hash by
 	// the file's name. A copy that Plutonium's own launcher keeps too has both.
@@ -92,13 +100,20 @@ func (c *Copy) Revision() int {
 	return int(c.revision.Load())
 }
 
-// Complete reports whether the copy still has every file that Update last left in it. A file can go missing after
-// an update: an antivirus may remove it.
+// Complete reports whether the copy still has every file that Update last left in it, and the program of each game that
+// it needs (Needs). A file can go missing after an update: an antivirus may remove it. An update from before the copy
+// needed a game left no program of it.
 func (c *Copy) Complete() bool {
 	var had has
 	data, err := os.ReadFile(filepath.Join(c.Dir, c.State))
 	if err != nil || json.Unmarshal(data, &had) != nil || len(had.Files) == 0 {
 		return false
+	}
+	for _, need := range c.Needs {
+		// the names of folders end in a slash, and a revision may have none of a folder's files
+		if _, ok := had.Files[need]; !ok && !strings.HasSuffix(need, "/") {
+			return false
+		}
 	}
 	for name := range had.Files {
 		file := filepath.FromSlash(name)

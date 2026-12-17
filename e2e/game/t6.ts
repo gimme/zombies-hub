@@ -1,5 +1,5 @@
-// e2e/game/t6.ts - Black Ops II players for the game tests (bo2/), a way to steer their games, and the steps that the
-// tests share.
+// e2e/game/t6.ts - players of the games on Plutonium for the game tests (bo2/), a way to steer their games, and the
+// steps that the tests share. Those are Black Ops II's games, and Black Ops' where the room's host picked Plutonium.
 //
 // A player is a container of the image zombies-hub-t6-player (docker/t6-player.sh) beside the test's server, on
 // Docker's network: the player's page and their game at once, as one PC has them. The test says for the player what
@@ -9,8 +9,9 @@
 // game is up, and closes once it is no longer up. Its game is the server's own copy of Plutonium (Server.plutonium),
 // under Wine.
 //
-// steer puts steer.gsc in each Black Ops II game that the server starts from then on, which lets the test steer the
-// game from its console. The script goes in the game's home before the game loads it.
+// steer puts steer.gsc in each Black Ops II game that the server starts from then on, and steer-t5.gsc in each game of
+// Black Ops on Plutonium, which lets the test steer the game from its console. The script goes in the game's home
+// before the game loads it.
 import { expect } from '@playwright/test';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
@@ -92,6 +93,11 @@ export class T6Player {
     return (await docker(['exec', this.container, 'cat', '/home/game/player/token'])).out.trim();
   }
 
+  /** The player's game crashes, and they start it again: it joins the room's game, which still runs, by itself. */
+  async crash(): Promise<void> {
+    await docker(['exec', this.container, 't6-player.sh', 'crash']);
+  }
+
   /** A screenshot of the player's screen, <name>-<step>.png in out. */
   async shot(step: string): Promise<void> {
     await docker(['exec', this.container, 'import', '-window', 'root', `/out/${this.name}-${step}.png`]);
@@ -151,15 +157,19 @@ export async function gameOver(server: Server, room: string, said: string, from:
 }
 
 /**
- * The players in the room's T6 game, as its status lists them, which has a column more than a T5 game's (server.ts:
- * status): "[ROOM]   0   500   0   31   9D21   Ann   2100   127.1.0.7:28960  62039 20000" (num, score, bot, ping,
- * guid, name, lastmsg, address, qport, rate). A player still connecting shows CNCT for their ping, and is left out.
+ * The players in the room's game on Plutonium, as its status lists them. A T6 game's has a column more than a T5
+ * game's in the engine (server.ts: status), the bots': "[ROOM]   0   500   0   31   9D21   Ann   2100
+ * 127.1.0.7:28960  62039 20000" (num, score, bot, ping, guid, name, lastmsg, address, qport, rate). A T5 game's on
+ * Plutonium has no such column, and the colour that the rest is in after the name (Ann^7). A player still connecting
+ * shows CNCT for their ping, and is left out.
  */
 async function t6Status(server: Server, room: string): Promise<{ name: string; ping: number }[]> {
   const rows: { name: string; ping: number }[] = [];
-  const row = new RegExp(`^\\[${room}\\]\\s+\\d+\\s+-?\\d+\\s+\\d+\\s+(\\d+)\\s+\\S+\\s+(.*?)\\s+\\d+\\s+` +
+  const status = await server.console(`${room} status`);
+  const bots = /\snum score bot ping\s/.test(status) ? '\\d+\\s+' : '';
+  const row = new RegExp(`^\\[${room}\\]\\s+\\d+\\s+-?\\d+\\s+${bots}(\\d+)\\s+\\S+\\s+(.*?)(?:\\^7)?\\s+\\d+\\s+` +
     '127\\.\\d+\\.\\d+\\.\\d+:-?\\d+\\s');
-  for (const line of (await server.console(`${room} status`)).split('\n')) {
+  for (const line of status.split('\n')) {
     const m = row.exec(line);
     if (m) rows.push({ ping: +m[1], name: m[2] });
   }
@@ -224,12 +234,13 @@ async function reported(server: Server, room: string, names: string[],
   });
 }
 
-/** The leaderboards' boards of rounds of Black Ops II, as the player's page reads them. */
-export async function t6Boards(server: Server, player: T6Player): Promise<MapBoards[]> {
+/** The leaderboards' boards of a title, Black Ops II or another, as the player's page reads them: rounds or eggs. */
+export async function t6Boards(server: Server, player: T6Player, of = 't6', kind: 'rounds' | 'eggs' = 'rounds'):
+Promise<MapBoards[]> {
   // read from here: unlike a page's other calls, the leaderboards' do not move where the server expects their game
   const boards: Leaderboards = await (await fetch(`${server.url}/lobby/leaderboards`,
     { headers: { Authorization: 'Bearer ' + await player.token() } })).json();
-  return boards.titles.find((t) => t.id === 't6')!.rounds.maps;
+  return boards.titles.find((t) => t.id === of)![kind]!.maps;
 }
 
 /** Checks that the server keeps no records, and has no leaderboards of the maps whose names start with maps. */
@@ -240,16 +251,19 @@ export async function noRecords(server: Server, player: T6Player, maps: string):
 }
 
 /**
- * Puts steer.gsc in each Black Ops II game of the server's from now on (above): a shell in the server's container
- * copies it into every game's home that lacks it, or has another, five times a second. A game's home has its scripts
+ * Puts steer.gsc in each Black Ops II game of the server's from now on, and steer-t5.gsc in each game of Black Ops on
+ * Plutonium (above): a shell in the server's container copies it into every game's home that lacks it, or has
+ * another, five times a second. A game's home has its scripts
  * from when the server prepares the game, seconds before Plutonium's game loads them.
  */
 export async function steer(server: Server): Promise<void> {
-  const copied = await docker(['cp', join(import.meta.dirname, 'bo2', 'steer.gsc'), `${server.name}:/tmp/steer.gsc`]);
-  if (copied.code) throw new Error(`steer.gsc could not be copied into the server's container: ${copied.err}`);
+  for (const script of ['steer.gsc', 'steer-t5.gsc']) {
+    const copied = await docker(['cp', join(import.meta.dirname, 'bo2', script), `${server.name}:/tmp/${script}`]);
+    if (copied.code) throw new Error(`${script} could not be copied into the server's container: ${copied.err}`);
+  }
+  const put = (script: string, to: string) => `for d in /config/game/*/storage/${to}; do ` +
+    `[ -d "$d" ] && ! cmp -s /tmp/${script} "$d/steer.gsc" && cp /tmp/${script} "$d/steer.gsc"; done; `;
   const started = await docker(['exec', '-d', '-u', '0', server.name, 'sh', '-c', 'while :; do ' +
-    'for d in /config/game/*/storage/t6/scripts/zm; do ' +
-    '[ -d "$d" ] && ! cmp -s /tmp/steer.gsc "$d/steer.gsc" && cp /tmp/steer.gsc "$d/steer.gsc"; ' +
-    'done; sleep 0.2; done']);
+    put('steer.gsc', 't6/scripts/zm') + put('steer-t5.gsc', 't5/raw/scripts/sp') + 'sleep 0.2; done']);
   if (started.code) throw new Error(`steer.gsc's copying did not start: ${started.err}`);
 }
