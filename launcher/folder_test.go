@@ -215,13 +215,13 @@ func TestNoGameUntilChosen(t *testing.T) {
 	if line := g.line(0); !strings.Contains(line, `t6zm "`+own+`" -lan`) {
 		t.Errorf("the game started with %s", line)
 	}
-	l.mu.Lock()
-	n := len(l.nones)
-	none, has := l.nones[n-1], l.has[n-1]
-	l.mu.Unlock()
-	if none || has != "zone/all/zm_tomb.ff" {
-		t.Errorf("what the launcher said last of the PC: none %v, has %q", none, has)
-	}
+	// the launcher tells the server beside starting the game, so the server may hear of it after the game started
+	eventually(t, "the launcher said that the PC has the game, with the map", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		n := len(l.nones)
+		return !l.nones[n-1] && l.has[n-1] == "zone/all/zm_tomb.ff"
+	})
 	if c := configOf(tl); c.T6 != own || isFile(filepath.Join(tl.home, "t6", "binkw32.dll")) {
 		t.Errorf("the config has %+v, or the launcher downloaded the game files", c)
 	}
