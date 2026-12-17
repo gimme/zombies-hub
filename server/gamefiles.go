@@ -38,12 +38,13 @@ var gameTakes = map[string]func(rel string) bool{
 // launcher downloads the packs of the maps that its player plays.
 //
 //   - t5, Black Ops: Zombies' files, all in one pack (t5Sends), for the rooms that play it on Plutonium.
-//   - t6, Black Ops II: what the server takes of it, all in one pack. Its maps share most of their files.
+//   - t6, Black Ops II: what the server takes of it, but for the game's own program (t6Sends), all in one pack. Its
+//     maps share most of their files.
 //   - t7, Black Ops III: Zombies' files, a pack for each map that the game does not come with (t7Sends). That is far
 //     more than its server reads: the pictures and the sounds, which a server has no use for.
 var gameSends = map[string]func(rel string) (pack string, sends bool){
 	t5: func(rel string) (string, bool) { return "", t5Sends(rel) },
-	t6: func(rel string) (string, bool) { return "", t6Takes(rel) },
+	t6: func(rel string) (string, bool) { return "", t6Sends(rel) },
 	t7: t7Sends,
 }
 
@@ -122,6 +123,19 @@ func t6Takes(rel string) bool {
 		return true
 	}
 	return false
+}
+
+// t6Sends reports whether the server sends a launcher the file at rel of a Black Ops II install: what it takes of the
+// install (t6Takes), but for the game's own program and the library of Steam's that it loads. Plutonium starts its own
+// program for the game, and a player's game runs without those two. They are the files that an update of the game on
+// Steam changes, and a launcher takes a program from a server only as the launcher knows it (launcher/programs.go): a
+// server whose copy of the game is a later one than a launcher knows would have nothing that the launcher downloads.
+func t6Sends(rel string) bool {
+	switch strings.ToLower(rel) {
+	case "t6zm.exe", "steam_api.dll":
+		return false
+	}
+	return t6Takes(rel)
 }
 
 // What marks a file of Black Ops III as one that a player's game needs for Zombies. The game's three modes are one

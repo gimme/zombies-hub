@@ -566,14 +566,15 @@ func TestLauncherFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "t6")
 	big := noise(300<<10, 3)
 	files := map[string]string{
-		"zone/all/patch_zm.ff": "the patch", "zone/all/zm_transit.ff": big, "binkw32.dll": "bink", "t6zm.exe": "the game",
+		"zone/all/patch_zm.ff": "the patch", "zone/all/zm_transit.ff": big, "binkw32.dll": "bink", "codlogo.bmp": "a picture",
 		"video/zm_tomb (1).webm": "a video",
 	}
 	for name, text := range files {
 		writeFile(t, filepath.Join(dir, filepath.FromSlash(name)), text)
 	}
 	for _, name := range []string{"players/settings.cfg", "console.log", "zone/all/x.ff.part", launcherapi.StateFile,
-		"sound/con.sabs", "video/zm_a;b.webm", "t6mp.exe", "zone/all/mp_nuketown_2020.ff", "sound/mpl_nuketown.all.sabs"} {
+		"sound/con.sabs", "video/zm_a;b.webm", "t6mp.exe", "zone/all/mp_nuketown_2020.ff", "sound/mpl_nuketown.all.sabs",
+		"t6zm.exe", "steam_api.dll"} {
 		writeFile(t, filepath.Join(dir, filepath.FromSlash(name)), "not sent")
 	}
 	h := &web{lobby: l, t6Dir: dir, downloads: true, pace: &pacer{}}

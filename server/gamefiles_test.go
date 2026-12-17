@@ -40,6 +40,18 @@ func TestT6Takes(t *testing.T) {
 	}
 }
 
+// A launcher is sent what the server takes of Black Ops II, but for the game's own program and Steam's library, which
+// Plutonium needs none of, and which an update of the game on Steam changes.
+func TestT6Sends(t *testing.T) {
+	for rel, want := range map[string]bool{"binkw32.dll": true, "zone/all/zm_transit.ff": true, "redist/DirectX/DXSETUP.exe": true,
+		"localization_zm.txt": true, "t6zm.exe": false, "T6ZM.EXE": false, "steam_api.dll": false, "t6mp.exe": false,
+		"zone/all/mp_nuketown_2020.ff": false} {
+		if pack, sends := gameSends[t6](rel); sends != want || pack != "" {
+			t.Errorf("%s: sent %v, in pack %q", rel, sends, pack)
+		}
+	}
+}
+
 // Of a Black Ops install, a player's game on Plutonium needs Zombies' files and what every mode has, and one library.
 // The campaign's and the multiplayer's files are not sent, nor the game's programs, which Plutonium has itself.
 func TestT5Sends(t *testing.T) {
