@@ -355,6 +355,7 @@ type roomGame struct {
 	names   map[int]string
 	began   time.Time // when it started
 	up      time.Time // a T6 game: when Plutonium's server first answered; its players join it from then (pcStatus)
+	listed  time.Time // a PC game: when its status last listed its clients (pcStatus)
 	held    time.Time // a T6 game: when it last waited for a player whose launcher was getting their PC ready (pcLate)
 	started bool      // it has begun: everyone is in, or its level reported a round
 	round1  time.Time // when round 1 began, from which its clock counts (roundBegins)
@@ -595,11 +596,9 @@ type seat struct {
 	// (launcherPlay). knocked is when a game from their address first got the seat (pcSeat). Until then, their game
 	// is on its way (pcWaits).
 	sent, knocked time.Time
-	// qport and quiet are, in a game of Black Ops on Plutonium, what the game's status last said of the client in slot
-	// (pcClient), and kicked is when the server last had the game kick it because its player is back (pcBack).
-	qport  string
-	quiet  time.Duration
-	kicked time.Time
+	// came is when a game from their address last got the seat (pcSeat), and kicked when the server last had a game of
+	// Black Ops on Plutonium kick the client that it has at the seat, because its player is back (pcKick).
+	came, kicked time.Time
 }
 
 // lost reports whether the seat's character is gone for good, so that its player can't take it back. That is the case

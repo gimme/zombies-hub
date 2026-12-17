@@ -48,13 +48,14 @@ func TestT5StatusLine(t *testing.T) {
 		{"--- ----- ---- ------ --------------- ------- --------------------- ----- -----", pcClient{}, false, true},
 		// as Plutonium's server of revision 5369 printed them
 		{"  0   500   29  40225 Ann^7                 100 127.0.0.1:28960       -9631 25000",
-			pcClient{slot: 0, name: "Ann", address: "127.0.0.1:28960", in: true, qport: "-9631", quiet: 100 * time.Millisecond}, true, true},
+			pcClient{slot: 0, name: "Ann", address: "127.0.0.1:28960", in: true}, true, true},
 		{"  0     0 CNCT  40225 Ann^7                2500 127.0.0.1:28960       -6713 25000",
-			pcClient{slot: 0, name: "Ann", address: "127.0.0.1:28960", in: false, qport: "-6713", quiet: 2500 * time.Millisecond}, true, true},
+			pcClient{slot: 0, name: "Ann", address: "127.0.0.1:28960", in: false}, true, true},
 		{"  0   470  999  40225 Ann^7               27200 127.0.0.1:28960       -9631 25000",
-			pcClient{slot: 0, name: "Ann", address: "127.0.0.1:28960", in: false, qport: "-9631", quiet: 27200 * time.Millisecond}, true, true},
+			pcClient{slot: 0, name: "Ann", address: "127.0.0.1:28960", in: false}, true, true},
 		{fmt.Sprintf(row, 2, -50, "48", "7", "Ann of Arc^7", 0, "127.1.0.4:28960", 12, 25000),
-			pcClient{slot: 2, name: "Ann of Arc", address: "127.1.0.4:28960", in: true, qport: "12", quiet: 0}, true, true},
+			pcClient{slot: 2, name: "Ann of Arc", address: "127.1.0.4:28960", in: true}, true, true},
+		{"  0     0 ZMBI  40225 Ann^7                1200 127.0.0.1:28960       -9631 25000", pcClient{}, false, true}, // dropped
 		{`"mapname" is: "zombie_theater^7" default: "^7"`, pcClient{}, false, false},
 		{"", pcClient{}, false, false},
 	} {
@@ -272,9 +273,10 @@ func TestT5PlutoniumRoom(t *testing.T) {
 	waitFor(t, "the game to quit", func() bool { return l.pluto().runs.Load() == 0 })
 }
 
-// A player whose game crashed starts it again and is back in the room's game, before the game has missed the one that
-// crashed: Plutonium's server of Black Ops refuses a client from where it has one already, so the server has it drop
-// that one first. A client that asks again as the same run of the game, which the game hears from, is left alone.
+// Plutonium's server of Black Ops refuses a client from where it has one already. A player's game that asks to join
+// again gets in all the same, and hears neither of the refusal nor of a kick, each of which it would show and then ask
+// no more: when it is in, and goes on in the connection that it has; when it knows nothing of that connection; and
+// when it crashed, and its player started it again, which the game has yet to miss.
 func TestT5PlutoniumPlayerIsBack(t *testing.T) {
 	l, target := t5PlutoLobby(t)
 	a := l.hello("", "Ann").Token
@@ -284,12 +286,10 @@ func TestT5PlutoniumPlayerIsBack(t *testing.T) {
 	do(l, a, "ready", "ready", "true")
 	waitView(t, l, a, "the server up", func(v view) bool { return v.Room.T5 != nil && v.Room.T5.Up })
 	pagesAt(l, "127.0.0.1", a)
-	connect := func(qport string) []byte {
-		return []byte("\xff\xff\xff\xff" + `connect "\name\Ann\protocol\3141\qport\` + qport + `"`)
-	}
-	// what the game answers to a connect, or "" for nothing within the time
+	connect := []byte("\xff\xff\xff\xff" + `connect "\name\Ann\protocol\3141\qport\111"`)
+	// what the game answers within the time, or "" for nothing
 	answer := func(game *net.UDPConn, within time.Duration) string {
-		game.SetDeadline(time.Now().Add(within))
+		game.SetReadDeadline(time.Now().Add(within))
 		buf := make([]byte, 2048)
 		n, err := game.Read(buf)
 		if err != nil {
@@ -297,41 +297,96 @@ func TestT5PlutoniumPlayerIsBack(t *testing.T) {
 		}
 		return strings.TrimPrefix(string(buf[:n]), "\xff\xff\xff\xff")
 	}
+	in := func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.playerOf(a).room.game.seats[0].in
+	}
+	kicked := func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return !l.playerOf(a).room.game.seats[0].kicked.IsZero()
+	}
 	game := windowsPlayer(t, target)
-	game.Write(connect("111"))
+	game.Write(connect)
 	if got := answer(game, 5*time.Second); got != "connectResponse 0" {
 		t.Fatalf("the player's game got %q", got)
 	}
-	inGame := func(qport string) func() bool {
-		return func() bool {
-			l.mu.Lock()
-			defer l.mu.Unlock()
-			s := l.playerOf(a).room.game.seats[0]
-			return s.in && s.qport == qport
+	waitFor(t, "the player to be in", in)
+
+	// It asks again, and goes on in its connection, as a game does that was told to join twice: the game comes back with
+	// what it sends there alone, and has dropped nothing.
+	const moves = "\x05\x00\x00\x00 moves"
+	game.Write(connect)
+	time.Sleep(50 * time.Millisecond)
+	game.Write([]byte(moves))
+	if got := answer(game, 5*time.Second); got != moves {
+		t.Errorf("a game that is in, and asked again, got %q", got)
+	}
+	if got := answer(game, backSettles+2500*time.Millisecond); got != "" || kicked() || !in() {
+		t.Errorf("a game that is in, and asked again, then got %q; kicked %v, in %v", got, kicked(), in())
+	}
+
+	// It asks again, and sends nothing else: the game has a client that the player's game knows nothing of. Then
+	// another run of it asks, from the same port, and from another.
+	for _, what := range []string{"the same game", "another run of it"} {
+		game.Write(connect)
+		if got := answer(game, 8*time.Second); got != "connectResponse 0" {
+			t.Errorf("%s got %q", what, got)
 		}
+		waitFor(t, "the player to be back", func() bool { return in() && !kicked() })
 	}
-	waitFor(t, "the player to be in", inGame("111"))
-	// the same run of the game, whose connect comes twice: the game is asked, and is not told to drop it
-	game.Write(connect("111"))
-	if got := answer(game, 5*time.Second); got != "error\nEXE_ERR_QPORT" {
-		t.Errorf("the connect of a client that is in: %q", got)
-	}
-	if !inGame("111")() {
-		t.Error("the connect of a client that is in had the game drop it")
-	}
-	// another run of it, from the same port as the one before, and then from another
-	game.Write(connect("222"))
-	if got := answer(game, 5*time.Second); got != "connectResponse 0" {
-		t.Errorf("the game that the player started again got %q", got)
-	}
-	waitFor(t, "the player to be back", inGame("222"))
 	time.Sleep(pcRequiet + 100*time.Millisecond) // the relay gives another port the seat once the first is quiet
 	again := windowsPlayer(t, target)
-	again.Write(connect("333"))
-	if got := answer(again, 5*time.Second); got != "connectResponse 0" {
+	again.Write(connect)
+	if got := answer(again, 8*time.Second); got != "connectResponse 0" {
 		t.Errorf("the game that the player started again, from another port, got %q", got)
 	}
-	waitFor(t, "the player to be back again", inGame("333"))
+	waitFor(t, "the player to be back again", func() bool { return in() && !kicked() })
+}
+
+// The player's launcher hears that their game of Black Ops is on its way into the room's game from the first that the
+// relay hears of it, and has it ask no more. It hears otherwise once the relay has heard nothing for a while, and of a
+// game that was in and is out again, which is to join when its player asks.
+func TestT5PlutoniumGameComes(t *testing.T) {
+	l, target := t5PlutoLobby(t)
+	ann := l.hello("", "Ann")
+	a := ann.Token
+	do(l, a, "create", "map", "zombie_theater")
+	do(l, a, "room", "plutonium", "true")
+	pagesOpen(l, a)
+	do(l, a, "ready", "ready", "true")
+	waitView(t, l, a, "the server up", func(v view) bool { return v.Room.T5 != nil && v.Room.T5.Up })
+	pagesAt(l, "127.0.0.1", a)
+	joining := func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		p := l.playerOf(a)
+		return p.room.game.seats[0].slot >= 0 || l.pcComes(p.room.game, p.room.game.seats[0])
+	}
+	if joining() {
+		t.Error("a game that has yet to come is on its way")
+	}
+	game := windowsPlayer(t, target)
+	game.Write([]byte("\xff\xff\xff\xffgetinfo xxx"))
+	waitFor(t, "the player's game to be on its way", joining)
+	l.relay.mu.Lock()
+	for _, rt := range l.relay.routes {
+		rt.last.Store(time.Now().Add(-pcComing).UnixNano())
+	}
+	l.relay.mu.Unlock()
+	if joining() {
+		t.Error("a game that the relay has heard nothing of for a while is on its way")
+	}
+	game.Write([]byte("\xff\xff\xff\xff" + `connect "\name\Ann"`))
+	waitFor(t, "the player to be in", joining)
+	game.Write([]byte("\x05\x00\x00\x00 moves"))
+	waitFor(t, "the relay to have seen the game take them", func() bool {
+		taken, _, _ := l.relay.door(l.playerOf(a).room.game.seats[0].local)
+		return taken
+	})
+	game.Write([]byte("\xff\xff\xff\xffleave"))
+	waitFor(t, "a game that is out again to be on no way", func() bool { return !joining() })
 }
 
 // A launcher starts Black Ops in a room that plays it on Plutonium, from the version that does, and has nothing to do

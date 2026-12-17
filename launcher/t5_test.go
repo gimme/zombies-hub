@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"zombies/internal/launcherapi"
 	"zombies/internal/plutonium"
@@ -43,6 +44,7 @@ func TestBlackOpsOnPlutonium(t *testing.T) {
 		}}
 	own := t5Copy(t, "zombie_theater")
 	tl := newTestLauncher(t, "")
+	tl.joinEvery = time.Second
 	tl.copies = func(of *title) []string { return map[*title][]string{titleT5: {own}}[of] }
 	var mu sync.Mutex
 	var games []*fakeGame
@@ -73,9 +75,13 @@ func TestBlackOpsOnPlutonium(t *testing.T) {
 	done := make(chan int, 1)
 	go func() { done <- tl.run(ctx, []string{l.link()}) }()
 	join := fmt.Sprintf("password pw;connect 127.0.0.1:%d", l.port())
-	eventually(t, "Black Ops started, and was told to join as the room's game is up", func() bool {
+	began := time.Now()
+	eventually(t, "Black Ops started, and was told to join as the room's game has nothing of it", func() bool {
 		return slices.Equal(typed(), []string{join})
 	})
+	if took := time.Since(began); took < tl.joinEvery/3 {
+		t.Errorf("it was told to join after %s, before its command line could", took)
+	}
 	exe := filepath.Join(tl.plutonium, filepath.FromSlash(plutonium.Bootstrapper))
 	want := fmt.Sprintf(`"%s" t5sp "%s" -lan +name "Ann" +set password pw +connect 127.0.0.1:%d`, exe, own, l.port())
 	mu.Lock()

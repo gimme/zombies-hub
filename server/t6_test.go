@@ -87,8 +87,7 @@ func fakeT6(port string) {
 		}
 	}
 	names := map[string]string{}
-	qports := map[string]string{} // each client's, by address, in a game of Black Ops
-	loading := map[string]bool{}  // the clients that are on their way in, by address
+	loading := map[string]bool{} // the clients that are on their way in, by address
 	buf := make([]byte, 2048)
 	for {
 		n, from, err := conn.ReadFrom(buf)
@@ -123,7 +122,7 @@ func fakeT6(port string) {
 						}
 						if t5sp {
 							status += fmt.Sprintf("%3d %5d %4s %6s %-15s %7d %-21s %5s %5d\n", i, 500, ping, "40225",
-								name+"^7", 0, address, cmp.Or(qports[address], "-9631"), 25000)
+								name+"^7", 0, address, "-9631", 25000)
 							continue
 						}
 						status += fmt.Sprintf("%3d %5d %3d %4s %-32s %-16s %7d %-21s %6d %5d\n", i, 500, 0, ping,
@@ -136,6 +135,11 @@ func fakeT6(port string) {
 				os.Exit(0)
 			case kick:
 				if i, err := strconv.Atoi(slot); err == nil {
+					if t5sp && i < len(clients) { // the client is told
+						if to, err := net.ResolveUDPAddr("udp4", clients[i]); err == nil {
+							conn.WriteTo([]byte("\xff\xff\xff\xffdisconnect EXE_PLAYERKICKED"), to)
+						}
+					}
 					goes(i)
 				}
 			default:
@@ -162,13 +166,9 @@ func fakeT6(port string) {
 		if name := regexp.MustCompile(`\\name\\([^\\"]*)`).FindStringSubmatch(text); oob && connects && name != nil {
 			names[from.String()] = name[1]
 		}
-		if qport := regexp.MustCompile(`\\qport\\([^\\"]*)`).FindStringSubmatch(text); oob && connects && t5sp && qport != nil {
-			// a connect from where the game has a client already, as Plutonium's server of Black Ops answers it
-			if slices.Contains(clients, from.String()) {
-				reply("error\nEXE_ERR_QPORT")
-				continue
-			}
-			qports[from.String()] = qport[1]
+		if oob && connects && t5sp && slices.Contains(clients, from.String()) {
+			reply("error\nEXE_ERR_QPORT") // as Plutonium's server of Black Ops answers a client from where it has one
+			continue
 		}
 		switch {
 		case oob && isRound:
@@ -311,22 +311,22 @@ func TestT6ClientSends(t *testing.T) {
 // A T6 client's connect, which waits for its turn, and the name it plays under.
 func TestT6Connect(t *testing.T) {
 	type connect struct {
-		name, qport string
-		ok          bool
+		name string
+		ok   bool
 	}
 	for packet, want := range map[string]connect{
-		"\xff\xff\xff\xff" + `connect "\protocol\2089\name\Ann B\qport\123"`: {"Ann B", "123", true},
-		"\xff\xff\xff\xff" + `CONNECT "\NAME\Ann"`:                           {"Ann", "", true},
-		"\xff\xff\xff\xff\n connect\t" + `"\name\Ann"`:                       {"Ann", "", true},
-		"\xff\xff\xff\xff" + `connect \name\Ann`:                             {"Ann", "", true},
-		"\xff\xff\xff\xff" + `connect 1 "\name\Ann"`:                         {"Ann", "", true},
-		"\xff\xff\xff\xff" + `connect "\protocol\2089" \name\Ann`:            {"", "", true},
-		"\xff\xff\xff\xffconnect":                                            {"", "", true},
-		"\xff\xff\xff\xffconnectReq":                                         {"", "", false},
-		"\xff\xff\xff\xff" + `getchallenge 0 "offline" 5369`:                 {"", "", false},
-		"\x05\x00\x00\x00" + `connect "\name\Ann"`:                           {"", "", false},
+		"\xff\xff\xff\xff" + `connect "\protocol\2089\name\Ann B\qport\123"`: {"Ann B", true},
+		"\xff\xff\xff\xff" + `CONNECT "\NAME\Ann"`:                           {"Ann", true},
+		"\xff\xff\xff\xff\n connect\t" + `"\name\Ann"`:                       {"Ann", true},
+		"\xff\xff\xff\xff" + `connect \name\Ann`:                             {"Ann", true},
+		"\xff\xff\xff\xff" + `connect 1 "\name\Ann"`:                         {"Ann", true},
+		"\xff\xff\xff\xff" + `connect "\protocol\2089" \name\Ann`:            {"", true},
+		"\xff\xff\xff\xffconnect":                                            {"", true},
+		"\xff\xff\xff\xffconnectReq":                                         {"", false},
+		"\xff\xff\xff\xff" + `getchallenge 0 "offline" 5369`:                 {"", false},
+		"\x05\x00\x00\x00" + `connect "\name\Ann"`:                           {"", false},
 	} {
-		if name, qport, ok := pcConnect([]byte(packet)); name != want.name || qport != want.qport || ok != want.ok {
+		if name, ok := pcConnect([]byte(packet)); name != want.name || ok != want.ok {
 			t.Errorf("%q: %q, %v", packet, name, ok)
 		}
 	}

@@ -1427,11 +1427,14 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 	// room's game to, and tries how often. Once the server has had the game in the room's game, the launcher has it
 	// ask no more by itself: a game that is out of the room's game again joins when its player asks (asked). A game
 	// on BOIII sees to its own line (boiiiGame.watch).
+	//
+	// A game of Black Ops takes longer to ask, and starts over when it is told to again meanwhile (server/pc.go: pcComes).
+	// So its own command line gets half of joinEvery first, in which the server hears from the game.
 	every := la.joinEvery
 	if every <= 0 {
 		every = 10 * time.Second
 	}
-	var typed time.Time
+	var typed, up time.Time // up: when the launcher first heard that the room's game is up
 	tries := 0
 	leaving := false // the launcher had the game leave the room's game that ends (Play.Leave)
 	for g.running() && ctx.Err() == nil {
@@ -1460,8 +1463,12 @@ func (la *launcher) stayWith(ctx context.Context, srv *server, l link, g game, d
 			show("")
 		}
 		again := false
+		if up.IsZero() && ok && play.Game != nil && play.Game.Up {
+			up = time.Now()
+		}
 		if t.onPlutonium() && ok && play.Game != nil && to != nil && play.Game.ID == to.ID && play.Game.Up &&
-			!play.Game.Joining && !asked && tries < joinTries && time.Since(typed) >= every {
+			!play.Game.Joining && !asked && tries < joinTries && time.Since(typed) >= every &&
+			(t != titleT5 || time.Since(up) >= every/2) {
 			// The room's game is up, and has nothing of the player's game. A try that the console can't be reached
 			// for counts as one: the game is not started again for it, as it may be on its way in. The room's button
 			// says what it said: the game launches, or joins.

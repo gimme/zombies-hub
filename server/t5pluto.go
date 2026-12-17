@@ -387,9 +387,9 @@ func (t *t5PlutoGame) watch(g *game, done <-chan struct{}, silent chan<- time.Du
 }
 
 // t5StatusLine parses a line of the game's answer to the status command, as t6StatusLine does that of a T6 game. A
-// client's row has no column for bots, its guid is shorter, and its name ends in the colour that the rest is in. It
-// also takes the client's qport, and how long ago the game heard from it, in milliseconds (lastmsg), for a player who
-// is back before the game has missed them (lobby.pcBack):
+// client's row has no column for bots, its guid is shorter, and its name ends in the colour that the rest is in. A
+// client that the game has dropped keeps its row for two seconds more (ZMBI). The game lets another in from its address
+// by then, so it is no client here:
 //
 //	map: zombie_theater
 //	num score ping guid   name            lastmsg address               qport rate
@@ -407,14 +407,11 @@ func t5StatusLine(line string) (c pcClient, client, status bool) {
 		return c, false, false
 	}
 	address, err := netip.ParseAddrPort(f[len(f)-3])
-	if err != nil {
-		return c, false, true // a bot's row, or a row with no address yet
+	if err != nil || f[2] == "ZMBI" {
+		return c, false, true // a bot's row, or a row with no address yet, or a dropped client's
 	}
 	c.slot, _ = strconv.Atoi(f[0])
-	c.address, c.qport = address.String(), f[len(f)-2]
-	if quiet, err := strconv.Atoi(f[len(f)-4]); err == nil {
-		c.quiet = time.Duration(quiet) * time.Millisecond
-	}
+	c.address = address.String()
 	if ping, err := strconv.Atoi(f[2]); err == nil && ping < 999 {
 		c.in = true
 	}

@@ -110,11 +110,18 @@ type route struct {
 	pc     bool         // a PC client's route, to its room's game (pc.go): its packets go on unchanged
 
 	// A PC client's connect waits at the relay for the client's turn to join its game (relay.holds). relay.mu guards
-	// held, asked and passed.
+	// held, asked, passed and back.
 	held    []byte     // the connect that waits, or nil
 	asked   time.Time  // when the client last sent a connect, the game not having accepted it yet
 	passed  time.Time  // when the relay first passed a connect of the client's on to the game
 	sending sync.Mutex // held to put a PC client's packet on toGame, which the relay's reader and letIn both do
+	// back is when a connect of the client's came that waits because the game has a client at the seat already, and
+	// would refuse it (relay.letIn), or zero. spoke is when the client last sent a packet of a connection that a game
+	// gave it (Unix nanoseconds): one in no connection sends out-of-band packets alone. deaf is set while the game
+	// drops the client that it has: what it sends then is not for the one that waits.
+	back  time.Time
+	spoke atomic.Int64
+	deaf  atomic.Bool
 
 	toGame, toPlayer *lagLine           // the route's packets each way, after the relay's lag (lag.go)
 	end              context.CancelFunc // stops toGame and toPlayer when the route ends
@@ -376,7 +383,10 @@ func (r *relay) route(packet []byte, from *net.UDPAddr) bool {
 	}
 	if rt != nil && rt.pc {
 		if rt.filter.pass(packet, time.Now()) {
-			rt.last.Store(time.Now().UnixNano())
+			now := time.Now().UnixNano()
+			if rt.last.Store(now); !oob {
+				rt.spoke.Store(now)
+			}
 			if !oob || !r.holds(rt, packet) {
 				rt.sending.Lock()
 				rt.toGame.put(packet, r.oneWay())
@@ -441,23 +451,30 @@ func (r *relay) newPCRoute(packet []byte, from *net.UDPAddr) *route {
 // connect, while it is not the client's turn to join (lobby.pcTurn). The relay keeps the last connect that waits and
 // passes it on when the turn comes (letIn), so the client does not wait for the next one it sends. A client sends its
 // connect every 3 seconds until the game answers, and waits far longer than any turn takes (t6.go: the order the
-// players join in). The connect of a client that the game has accepted goes on at once, unless it is of another run of
-// the player's game than the one that the game accepted, and the game has that one still (lobby.pcBack).
+// players join in). The connect of a client that the game has accepted goes on at once.
+//
+// Not so where the game refuses a client from where it has one (lobby.pcHas): such a connect waits too, and letIn sees
+// to the client that the game has.
 func (r *relay) holds(rt *route, packet []byte) bool {
-	name, qport, connect := pcConnect(packet)
+	name, connect := pcConnect(packet)
 	if !connect {
 		return false
 	}
-	back := r.lobby.pcBack(rt.local, qport)
+	refuses, has, _ := r.lobby.pcHas(rt.local)
+	back := refuses && (has || rt.taken.Load()) // the status may not list yet a client that the game just accepted
 	if rt.taken.Load() && !back {
 		return false
 	}
 	now := time.Now()
 	r.mu.Lock()
 	rt.asked = now
-	if back {
-		rt.taken.Store(false)
-		rt.passed = time.Time{}
+	if back || !rt.back.IsZero() {
+		if rt.back.IsZero() {
+			rt.back = now
+		}
+		rt.held = slices.Clone(packet)
+		r.mu.Unlock()
+		return true
 	}
 	r.mu.Unlock()
 	turn, who := r.lobby.pcTurn(rt.local, name) // takes the lobby's lock, which is taken before the relay's
@@ -466,10 +483,6 @@ func (r *relay) holds(rt *route, packet []byte) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if back { // whoever's turn it is: the game drops the player's last client first
-		rt.held = slices.Clone(packet)
-		return true
-	}
 	if turn {
 		if rt.held != nil {
 			log.Printf("relay: %s can join now: it is their turn", who)
@@ -502,18 +515,19 @@ func (r *relay) letIn() {
 	}
 	r.mu.Unlock()
 	for _, rt := range waiting {
+		if !r.alone(rt) {
+			continue
+		}
 		r.mu.Lock()
-		name, qport, _ := pcConnect(rt.held)
+		name, _ := pcConnect(rt.held)
 		gone := rt.held != nil && time.Since(rt.asked) >= r.asks
 		if gone {
 			rt.held = nil
 		}
 		r.mu.Unlock()
 		if gone {
+			rt.deaf.Store(false)
 			log.Printf("relay: %s stopped trying to join while waiting for their turn", rt.who)
-			continue
-		}
-		if r.lobby.pcBack(rt.local, qport) {
 			continue
 		}
 		turn, who := r.lobby.pcTurn(rt.local, name)
@@ -529,6 +543,7 @@ func (r *relay) letIn() {
 			rt.passed = time.Now()
 		}
 		r.mu.Unlock()
+		rt.deaf.Store(false)
 		if packet != nil {
 			log.Printf("relay: %s can join now: it is their turn", who)
 			rt.sending.Lock()
@@ -536,6 +551,53 @@ func (r *relay) letIn() {
 			rt.sending.Unlock()
 		}
 	}
+}
+
+// backSettles is how long the relay waits to see what becomes of the client that a game has at the seat of one that
+// asks to connect, before it has the game drop it (alone).
+const backSettles = 1500 * time.Millisecond
+
+// alone reports whether the game has no other client at the seat of a client whose connect waits. While it has one,
+// where the game would refuse the connect for that (route.back), one of three things is so:
+//
+//   - The client that asks is the one that the game has. A player's game that is told to join again as it is on its
+//     way in asks once more, though the game has accepted it meanwhile. It then goes on in the connection that it
+//     has, and sends packets of it: the connect is dropped, and nothing is done.
+//   - The game is about to miss the client by itself: a player's game that is told to join again while it is in says
+//     goodbye first. Its status then lists the client no more.
+//   - The client is of a game that crashed, or lost its connection, which the game takes a minute to miss
+//     (sv_timeout). Or it is the first case, and the player's game does not know of the connection. The status still
+//     lists the client a moment later, and nothing comes of it: the game is told to kick it. The player's game is not
+//     to hear that (route.deaf): it would take the kick for its own, show it, and ask no more.
+func (r *relay) alone(rt *route) bool {
+	r.mu.Lock()
+	back := rt.back
+	r.mu.Unlock()
+	if back.IsZero() {
+		return true
+	}
+	if rt.spoke.Load() > back.UnixNano() {
+		r.mu.Lock()
+		rt.held, rt.back = nil, time.Time{}
+		r.mu.Unlock()
+		rt.deaf.Store(false)
+		log.Printf("relay: %s asked to join again, and is in already", rt.who)
+		return false
+	}
+	refuses, has, at := r.lobby.pcHas(rt.local)
+	if refuses && at.Before(back.Add(backSettles)) {
+		return false // the status is from before the connect, or from too soon after it
+	}
+	if refuses && has {
+		rt.deaf.Store(true)
+		r.lobby.pcKick(rt.local)
+		return false
+	}
+	r.mu.Lock()
+	rt.back, rt.passed = time.Time{}, time.Time{}
+	r.mu.Unlock()
+	rt.taken.Store(false)
+	return true
 }
 
 // wakeUp has sweep call letIn now: a player has joined a PC game, and the next one's turn may have come.
@@ -762,6 +824,9 @@ func (r *relay) toWindowsPlayer(rt *route) {
 		}
 		if err != nil {
 			return
+		}
+		if rt.deaf.Load() {
+			continue
 		}
 		if !rt.taken.Load() && !bytes.HasPrefix(buf[:n], outOfBand) {
 			rt.taken.Store(true)

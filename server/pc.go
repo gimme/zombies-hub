@@ -32,15 +32,12 @@ func ownPC(rg *roomGame) bool {
 }
 
 // pcClient is a client in the status of a PC game: its slot, the name it plays under, the address the game
-// sees it at, and whether it is in the game and no longer connecting. In a game of Black Ops on Plutonium it also has
-// the client's qport, and how long ago the game last heard from it (lobby.pcBack).
+// sees it at, and whether it is in the game and no longer connecting.
 type pcClient struct {
 	slot    int
 	name    string
 	address string
 	in      bool
-	qport   string
-	quiet   time.Duration
 }
 
 // deafTimeout is how long a PC game whose level runs has to answer its remote console for the first time, before the
@@ -194,6 +191,7 @@ func (l *lobby) pcStatus(r *room, rg *roomGame, clients []pcClient) {
 		return
 	}
 	changed := false
+	rg.listed = time.Now()
 	if rg.up.IsZero() {
 		rg.up, changed = time.Now(), true
 		log.Printf("server: room %s's game is up", r.code)
@@ -218,10 +216,7 @@ func (l *lobby) pcStatus(r *room, rg *roomGame, clients []pcClient) {
 		// The player's launcher hears whether the game has their client, which may be on its way in for a while yet: it
 		// has their game ask to join again only while the game has none (launcherPlay).
 		changed = changed || (slot >= 0) != (s.slot >= 0)
-		s.slot, s.qport, s.quiet = slot, "", 0
-		if i >= 0 {
-			s.qport, s.quiet = clients[i].qport, clients[i].quiet
-		} else {
+		if s.slot = slot; slot < 0 {
 			s.kicked = time.Time{}
 		}
 		if slot >= 0 {
@@ -282,8 +277,7 @@ func (rg *roomGame) pcWhose(code string, at *seat, name string) *seat {
 	at.local, whose.local = whose.local, at.local
 	at.in, whose.in = whose.in, at.in
 	at.slot, whose.slot = whose.slot, at.slot
-	at.qport, whose.qport = whose.qport, at.qport
-	at.quiet, whose.quiet = whose.quiet, at.quiet
+	at.came, whose.came = whose.came, at.came
 	at.knocked, whose.knocked = whose.knocked, at.knocked
 	return whose
 }
@@ -521,9 +515,11 @@ func (l *lobby) pcSeat(ip netip.Addr, verb string) (game, local *net.UDPAddr, na
 		}
 		return nil, nil, "", "", false
 	}
+	best.came = time.Now()
 	if best.knocked.IsZero() {
-		best.knocked = time.Now()
+		best.knocked = best.came
 	}
+	l.change() // their launcher has their game ask no more (pcComes)
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: room.game.port}, best.local, best.player.name,
 		fmt.Sprintf("room %s: %s", room.code, best.player.name), true
 }
@@ -613,45 +609,80 @@ func (l *lobby) pcTurn(local *net.UDPAddr, name string) (turn bool, who string) 
 	return true, "" // the seat's game has ended
 }
 
-// pcBack reports whether the connect of a client at a seat's address is of a player who is back, while the room's game
-// still has the client that their game was before. qport is the connect's. The game of a player crashed, or lost its
-// connection, and the player has it join again before the room's game has missed it, which takes it a minute
-// (sv_timeout). Black Ops on Plutonium refuses such a connect ("Duplicate qport on server"), and the player's game
-// asks no more. So the relay holds the connect (relay.holds), and pcBack has the game kick what it still has of the
-// player, until the game's status no longer lists it: the relay then lets the player in.
-//
-// The client is of another run of the player's game when it has another qport than the status lists. It is one that
-// lost its connection when the game has not heard from the one it lists for pcRequiet: a client that the game has
-// accepted sends something in each frame, and no connect.
-//
-// Only that game's status says those two of a client. pcBack is false for any other game.
-func (l *lobby) pcBack(local *net.UDPAddr, qport string) bool {
+// refusesBack reports whether a game refuses the connect of a client from where it has one already, as Plutonium's
+// server of Black Ops does ("Duplicate qport on server"): the player's game then shows the error, and asks no more.
+// Black Ops II's lets the client in.
+func refusesBack(rg *roomGame) bool {
+	if rg == nil || rg.g == nil {
+		return false
+	}
+	_, ok := rg.g.engine.(*t5PlutoGame)
+	return ok
+}
+
+// pcHas reports what the game of the seat at local has of the seat's player, for a connect of theirs that the game
+// would refuse while it has a client there (refusesBack). refuses is false for any other game, and for a player who
+// left theirs. has is whether the game's status listed a client at the seat, and at when that was.
+func (l *lobby) pcHas(local *net.UDPAddr) (refuses, has bool, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, r := range l.rooms {
+	if r, s := l.pcSeatAt(local); s != nil && refusesBack(r.game) && r.game.ending == "" && !s.left {
 		rg := r.game
-		if !ownPC(rg) || rg.ending != "" {
+		return true, s.slot >= 0, rg.listed
+	}
+	return false, false, time.Time{}
+}
+
+// pcKick has the game of the seat at local kick the client that it has there: the seat's player is back with another,
+// which the game refuses until it has dropped this one (relay.letIn).
+func (l *lobby) pcKick(local *net.UDPAddr) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r, s := l.pcSeatAt(local)
+	if s == nil || s.slot < 0 || time.Since(s.kicked) < pcRequiet {
+		return
+	}
+	if s.kicked.IsZero() {
+		log.Printf("server: room %s: %s's game is back; the game first drops the one it still has", r.code, s.player.name)
+	}
+	s.kicked = time.Now()
+	r.game.g.command("clientkick " + strconv.Itoa(s.slot))
+}
+
+// pcSeatAt returns the seat at local in a PC room's game, with its room, or nil. The caller holds l.mu.
+func (l *lobby) pcSeatAt(local *net.UDPAddr) (*room, *seat) {
+	for _, r := range l.rooms {
+		if !ownPC(r.game) {
 			continue
 		}
-		for _, s := range rg.seats {
-			if s.local.String() != local.String() {
-				continue
+		for _, s := range r.game.seats {
+			if s.local.String() == local.String() {
+				return r, s
 			}
-			if s.slot < 0 || s.qport == "" || qport == "" || s.qport == qport && s.quiet < pcRequiet {
-				return false
-			}
-			if time.Since(s.kicked) >= pcRequiet {
-				if s.kicked.IsZero() {
-					log.Printf("server: room %s: %s's game is back; the game first drops the one it still has", r.code,
-						s.player.name)
-				}
-				s.kicked = time.Now()
-				rg.g.command("clientkick " + strconv.Itoa(s.slot))
-			}
-			return true
 		}
 	}
-	return false
+	return nil, nil
+}
+
+// pcComing is how long a player's game of Black Ops counts as on its way into its room's game since the relay last
+// heard from it (pcComes).
+const pcComing = 20 * time.Second
+
+// pcComes reports whether the game of the seat's player is on its way into the room's game, rg, though the game has
+// nothing of it yet. A game of Black Ops asks the server a few things first, and then loads for some seconds, in
+// which it sends nothing and takes no line of its console, before it asks to connect. Told to join once more
+// meanwhile, it starts all of that over, also when it has got in by then. So the player's launcher, which has a game
+// ask again that the room's game has nothing of, is told that this one is joining (launcherapi.Game). A game that was
+// in, and is out again, is not on its way. The caller holds l.mu.
+func (l *lobby) pcComes(rg *roomGame, s *seat) bool {
+	if !refusesBack(rg) || l.relay == nil {
+		return false
+	}
+	if taken, _, _ := l.relay.door(s.local); taken {
+		return false
+	}
+	has, quiet := l.relay.routeQuiet(s.local)
+	return has && quiet < pcComing || !has && time.Since(s.came) < pcRequiet
 }
 
 // pcAwaited reports whether the players after s in the room wait to join their PC game until s has joined it. They
