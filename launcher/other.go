@@ -24,6 +24,10 @@ func steamInstalled() bool { return false }
 
 func startProgram(exe, commandLine, dir string) (game, error) { return nil, errWindows }
 
+func librariesDir() string { return "" }
+
+func unpackCab(pack, name, dir string) error { return errWindows }
+
 func unixFile(file string) string { return file }
 
 func winsockPort() (int, error) { return 0, errWindows }

@@ -166,7 +166,12 @@ type launcher struct {
 	steam                func() bool
 	probe                func(port int) (mapName string, ok bool)
 	settle, retype       time.Duration
-	tick                 time.Duration // between two looks at whether the player's game still runs (stay)
+	// libraries is the folder of Windows' 32-bit libraries, or "" when it is not known, directX the libraries of DirectX
+	// that Plutonium needs, and unpack takes the file name out of the package pack into dir (haveDirectX).
+	libraries string
+	directX   []directXLibrary
+	unpack    func(pack, name, dir string) error
+	tick      time.Duration // between two looks at whether the player's game still runs (stay)
 	// joinEvery is how long a game of Black Ops II is given to get into a room's game before the launcher has it ask
 	// again (stayWith); 0 for the default, ten seconds.
 	joinEvery time.Duration
@@ -310,8 +315,8 @@ func main() {
 		client: newClient(), in: bufio.NewReader(os.Stdin), out: os.Stdout,
 		status: os.Stdout,
 		start:  startProgram, rerun: rerun, register: register, unregister: unregister, later: removeLater,
-		copies: steamCopies,
-		tick:   time.Second, retry: time.Second, away: 5 * time.Minute,
+		copies: steamCopies, libraries: librariesDir(), directX: directXLibraries, unpack: unpackCab,
+		tick: time.Second, retry: time.Second, away: 5 * time.Minute,
 		stays: link, tray: showTray, pick: pickFolder, chosen: make(chan struct{}, 1),
 	}
 	la.notify, la.confirm, la.turn, la.pressed, la.solos, la.hide = la.tell, la.yes, turn, pressed, solos, func() {}
@@ -1139,6 +1144,7 @@ func (la *launcher) launchPlutonium(ctx context.Context, srv *server, l link, pl
 	if err := la.wineKnowsScreens(); err != nil {
 		return nil, "", err
 	}
+	la.haveDirectX(dir)
 	g, err := la.start(exe, line, la.plutonium)
 	if err != nil {
 		return nil, "", fmt.Errorf("Plutonium couldn't be started: %v\n\n%s", err, la.plutoniumHint())
@@ -1648,6 +1654,7 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		if err := la.wineKnowsScreens(); err != nil {
 			return err
 		}
+		la.haveDirectX(from)
 		if g, err = la.start(exe, line, la.plutonium); err != nil {
 			return fmt.Errorf("Plutonium couldn't be started: %v\n\n%s", err, la.plutoniumHint())
 		}

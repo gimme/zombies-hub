@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -186,6 +187,33 @@ func startConsole(exe, commandLine, dir string, hidden bool) (game, error) {
 		}
 	}
 	return p, nil
+}
+
+// librariesDir returns the folder of Windows' 32-bit libraries, or "" when it can't tell. The launcher is a 64-bit
+// program, so it runs on a 64-bit Windows, which has them apart from its own.
+func librariesDir() string {
+	dir, err := windows.GetSystemWindowsDirectory()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "SysWOW64")
+}
+
+// unpackCab takes the file name out of the package pack, one of Microsoft's .cab files, into the folder dir, with the
+// program that Windows has for it. The program shows no window.
+func unpackCab(pack, name, dir string) error {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(system, "expand.exe"), pack, "-F:"+name, dir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("expand.exe: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // unixFile returns a file of the Mac's, by its path there, as the launcher reaches it in Wine: on drive Z, which is
