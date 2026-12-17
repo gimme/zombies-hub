@@ -119,8 +119,9 @@ type web struct {
 	downloads bool
 	pace      *pacer
 	// The launcher (launcher.go). t6Dir is the folder of T6's game files, which the launcher downloads, or "" on a
-	// server without them. t7Send is the folder that it downloads T7's from, or "" on a server that has none to send
-	// (main.go). sent has the list of each title's files that the server last made (sending).
+	// server without them. t5Send and t7Send are the folders that it downloads T5's and T7's from, or "" on a server
+	// that has none to send (main.go). sent has the list of each title's files that the server last made (sending).
+	t5Send string
 	t6Dir  string
 	t7Send string
 	sentMu sync.Mutex

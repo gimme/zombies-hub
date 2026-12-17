@@ -49,7 +49,7 @@ test('a room of Black Ops plays on Plutonium, where its host picks that', async 
   await bob.locator('#tabmods').click();
   await on.filter({ hasText: 'Plutonium' }).click();
   await expect(bob.locator('#playsontext')).toHaveText('Plutonium');
-  await expect(bob.locator('#playsondesc')).toContainText('their own copy of Black Ops');
+  await expect(bob.locator('#playsondesc')).toContainText('on their own PC');
   for (const page of [ann, bob]) {
     await expect(page.locator('#roomsettings')).toBeHidden(); // the options menu of the game in the browser
     await expect(page.locator('#modsline')).toBeHidden();
@@ -110,4 +110,30 @@ test('a room of Black Ops plays on Plutonium, where its host picks that', async 
   await ann.locator('#titlepick').getByRole('radio', { name: 'Black Ops II', exact: true }).click();
   await expect(ann.locator('#maptitle')).toHaveText('TranZit');
   await expect(ann.locator('#playsonsetting')).toBeHidden();
+});
+
+test.describe('a server that sends game files', () => {
+  test.use({ serverArgs: ['-download-rate', 'unlimited'] });
+
+  test('offers Black Ops to a player whose PC has none, in a room on Plutonium', async ({ server, player }) => {
+    const ann = await player('Ann');
+    await makeRoom(ann);
+    await ann.locator('#playsonsetting').getByRole('radio', { name: 'Plutonium' }).click();
+    await expect(ann.locator('#ready')).toHaveText('Connect');
+    // what her launcher says of her PC: which maps its copy of the game has, or with null that it has no copy
+    await expect(ann.locator('#playbat')).toHaveText(/ [0-9a-f]{16}$/);
+    const key = ((await ann.locator('#playbat').textContent()) || '').split(' ').pop();
+    const says = async (has: string | null) => (await fetch(server.url + '/launcher/play?of=t5&ready=1&' +
+      (has === null ? 'none=1' : 'has=' + encodeURIComponent(has)), {
+      headers: { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '10' },
+    })).status;
+    expect(await says(null)).toBe(200);
+    await expect(ann.locator('#members li.mine .badge')).toHaveText('Missing map');
+    await expect(ann.locator('#ready')).toHaveText('Download');
+    await expect(ann.locator('#ready')).toHaveAttribute('data-does', 'download');
+    await expect(ann.locator('#roomnote')).toBeHidden();
+    expect(await says('zone/Common/zombie_theater.ff')).toBe(200);
+    await expect(ann.locator('#members li.mine .badge')).toHaveText('Not ready');
+    await expect(ann.locator('#ready')).toHaveText('Need 1 more');
+  });
 });

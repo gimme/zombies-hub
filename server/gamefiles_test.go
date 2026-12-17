@@ -40,6 +40,44 @@ func TestT6Takes(t *testing.T) {
 	}
 }
 
+// Of a Black Ops install, a player's game on Plutonium needs Zombies' files and what every mode has, and one library.
+// The campaign's and the multiplayer's files are not sent, nor the game's programs, which Plutonium has itself.
+func TestT5Sends(t *testing.T) {
+	for _, rel := range []string{
+		"binkw32.dll", "localization.txt", "codlogo.bmp", "Redist/DirectX/DXSETUP.exe", "Redist/DirectX/Jun2010_d3dx9_43_x86.cab",
+		"zone/Common/common_zombie.ff", "zone/Common/common_zombie_patch.ff", "zone/Common/zombie_theater.ff",
+		"zone/Common/zombie_cod5_factory_patch.ff", "zone/Common/zombietron.ff", "zone/Common/code_pre_gfx.ff",
+		"zone/Common/code_post_gfx.ff", "zone/Common/common.ff", "zone/Common/patch.ff", "zone/Common/frontend.ff",
+		"zone/English/en_zombie_moon.ff", "zone/English/en_common_zombie.ff", "zone/German/ge_common.ff",
+		"main/iw_00.iwd", "main/localized_English_iw14.iwd", "main/video/zombie_theater_load.bik",
+		"main/video/zombie_coast_outro.bik", "main/video/default.bik", "main/video/treyarch.bik",
+	} {
+		if pack, sends := gameSends[t5](rel); !sends || pack != "" {
+			t.Errorf("%s: sent %v, in pack %q", rel, sends, pack)
+		}
+	}
+	for _, rel := range []string{
+		"BlackOps.exe", "BlackOpsMP.exe", "steam_api.dll", "installscript.vdf", "Redist/vcredist_x86.exe",
+		"Soundtrack/01 Damned.mp3", "players/config.cfg", "zone/Common/mp_nuked.ff", "zone/Common/common_mp.ff",
+		"zone/Common/patch_mp.ff", "zone/Common/code_post_gfx_mp.ff", "zone/Common/cuba.ff", "zone/Common/pentagon.ff",
+		"zone/Common/so_narrative1_frontend.ff", "zone/English/en_cuba.ff", "zone/English/en_mp_nuked.ff",
+		"zone/Common/zombie_theater.ff.part", "main/video/cuba_load.bik", "main/video/mid_cuba_1.bik", "main/config.cfg",
+	} {
+		if _, sends := gameSends[t5](rel); sends {
+			t.Errorf("%s is sent", rel)
+		}
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "zone", "Common", "common_zombie.ff"), "what the maps share")
+	if t5Sendable(dir) {
+		t.Error("an install without binkw32.dll is sent")
+	}
+	writeFile(t, filepath.Join(dir, "binkw32.dll"), "bink")
+	if !t5Sendable(dir) {
+		t.Error("an install with both files is not sent")
+	}
+}
+
 // Of a Black Ops III install, a player's game needs Zombies' files and what every mode has, in packs: a map's files in
 // the map's own, and the rest in the one that every map needs, with the files of the map that the game comes with.
 // The other modes' files, and what BOIII and a player left in the folder, are not sent.

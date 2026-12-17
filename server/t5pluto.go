@@ -25,7 +25,6 @@ import (
 //   - more than four players (t5PlutoPlayers).
 //   - the mods of Black Ops (mods.go), which the engine implements. A room on Plutonium has none.
 //   - the stats and the collectibles that the server keeps for its players from game to game (t5.go: keptOf).
-//   - the download of the game's files (launcher.go: sending). The players have their own copy of the game.
 //   - the character of a player who left the game. One who comes back spawns at a later round, as in a T6 game.
 //
 // Black Ops has its Zombies in the program of its campaign, so Plutonium's program for it is t5sp, and its scripts are

@@ -478,6 +478,13 @@ func run() int {
 	if len(t6Maps) > 0 {
 		pages.t6Dir = t6Files
 	}
+	if haveT5 && downloads {
+		if t5Sendable(t5Files) {
+			pages.t5Send = t5Files
+		} else {
+			log.Printf("server: Black Ops files are not sent to launchers: %s lacks binkw32.dll or zone/Common/common_zombie.ff, which the game on Plutonium needs", t5Files)
+		}
+	}
 	// A player's game needs far more of Black Ops III than its server reads. The server sends the game from the folder
 	// that has it all: the one its games read, or the one in -send-dir.
 	if len(t7Maps) > 0 && downloads {
@@ -545,9 +552,9 @@ func run() int {
 		}
 	})
 	// List the game files that the server sends to launchers now too (launcher.go). Hashing them takes a while the
-	// first time: a minute for Black Ops II, and several for Black Ops III. The page then has their sizes.
+	// first time: a minute each for Black Ops and Black Ops II, and several for Black Ops III. The page then has their sizes.
 	starting.Go(func() {
-		for _, of := range []string{t6, t7} {
+		for _, of := range []string{t5, t6, t7} {
 			s := pages.sending(of)
 			if s == nil {
 				continue

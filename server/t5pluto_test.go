@@ -383,3 +383,56 @@ func TestLauncherT5(t *testing.T) {
 		t.Errorf("the room's game, to the launcher: %+v, %+v", play.Game, play.Titles)
 	}
 }
+
+// A server that sends its game files sends a launcher Black Ops too, whole, and the lobby's view says so, with the
+// size once the files are listed. The campaign's and the multiplayer's files stay on the server.
+func TestLauncherDownloadsT5(t *testing.T) {
+	l, _ := t5PlutoLobby(t)
+	dir := t.TempDir()
+	files := map[string]string{"zone/Common/common_zombie.ff": "what the maps share", "zone/Common/zombie_theater.ff": "Kino",
+		"binkw32.dll": "bink", "main/iw_00.iwd": "an archive"}
+	for path, text := range files {
+		writeFile(t, filepath.Join(dir, filepath.FromSlash(path)), text)
+	}
+	for _, path := range []string{"BlackOps.exe", "zone/Common/cuba.ff", "zone/Common/mp_nuked.ff"} {
+		writeFile(t, filepath.Join(dir, filepath.FromSlash(path)), "not sent")
+	}
+	h := &web{lobby: l, t5Send: dir, downloads: true, pace: &pacer{}}
+	l.sends = h.sentPacks
+	ann := l.hello("", "Ann")
+	get := func(path string) (*http.Response, string) {
+		return asLauncher(h, http.MethodGet, "/launcher/t5/files"+path, ann.Key, "", launcherapi.VersionHeader,
+			strconv.FormatInt(launcherapi.MinVersionOf(t5), 10))
+	}
+	do(l, ann.Token, "create", "map", "zombie_theater")
+	do(l, ann.Token, "room", "plutonium", "true")
+	rsp, body := get("")
+	var list launcherapi.Files
+	if err := json.Unmarshal([]byte(body), &list); err != nil || rsp.StatusCode != http.StatusOK || len(list.Files) != len(files) {
+		t.Fatalf("the list: %s, %s (%v)", rsp.Status, body, err)
+	}
+	var bytes int64
+	for _, f := range list.Files {
+		if got, ok := files[f.Path]; !ok || f.Size != int64(len(got)) || f.Pack != "" {
+			t.Errorf("listed: %+v", f)
+		}
+		if _, got := get("/" + f.Path); got != files[f.Path] {
+			t.Errorf("%s: %q", f.Path, got)
+		}
+		bytes += f.Size
+	}
+	if rsp, _ := get("/BlackOps.exe"); rsp.StatusCode != http.StatusNotFound {
+		t.Errorf("a file that is not listed: %s", rsp.Status)
+	}
+	sent := false
+	for _, v := range l.viewOf(ann.Token).Titles {
+		sent = sent || v.ID == t5 && v.Downloads && v.Bytes == bytes
+	}
+	if !sent {
+		t.Errorf("the lobby's view: %+v, not a download of %d bytes", l.viewOf(ann.Token).Titles, bytes)
+	}
+	h.t5Send = "" // an install that lacks what the game on Plutonium needs (t5Sendable)
+	if rsp, _ := get(""); rsp.StatusCode != http.StatusForbidden {
+		t.Errorf("from a server with none to send: %s", rsp.Status)
+	}
+}

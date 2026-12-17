@@ -114,8 +114,62 @@ func TestBlackOpsOnPlutonium(t *testing.T) {
 	<-done
 }
 
-// A PC without Black Ops starts nothing for a room that plays it on Plutonium, and downloads nothing: the server sends
-// a launcher none of that game's files. The server hears that the PC has no copy of the game.
+// On a PC without Black Ops, where the server sends its game files, the launcher downloads them at the room's Download
+// button alone, into a folder of their own, and the game starts from there.
+func TestBlackOpsDownloads(t *testing.T) {
+	const theater = "zone/Common/zombie_theater.ff"
+	l := newFakeServer(t)
+	l.t5 = map[string]string{"binkw32.dll": "bink", "zone/Common/common_zombie.ff": "what the maps share",
+		theater: "Kino", "main/iw_00.iwd": "an archive"}
+	l.play = launcherapi.Play{Player: "Ann", Room: "ABCD", Of: launcherapi.T5, Needs: theater,
+		Game: &launcherapi.Game{ID: "one", Port: l.port(), Password: "pw", Name: "Ann"},
+		Titles: map[string]launcherapi.Title{
+			launcherapi.T5: {Zones: []string{theater}, Plutonium: 1, Downloads: true}}}
+	tl := newTestLauncher(t, "")
+	dir := filepath.Join(tl.home, "t5")
+	tl.run(context.Background(), []string{l.link()})
+	if len(tl.started) != 0 || isFile(filepath.Join(dir, "binkw32.dll")) {
+		t.Errorf("a run that no Download started: started %+v, or downloaded the game", tl.started)
+	}
+	tl.again("")
+	if code := tl.run(context.Background(), []string{l.download()}); code != 0 || len(tl.started) != 1 ||
+		!strings.Contains(tl.started[0].line, `t5sp "`+dir+`" -lan`) {
+		t.Fatalf("Download: %d, started %+v\n%s", code, tl.started, tl.out)
+	}
+	for path, text := range l.t5 {
+		if got := read(t, filepath.Join(dir, filepath.FromSlash(path))); got != text {
+			t.Errorf("%s: %q, not %q", path, got, text)
+		}
+	}
+	// a program that is none of the game's own is not taken, though it comes from the same server
+	l.t5["BlackOps.exe"] = "anything"
+	tl.again("")
+	if code := tl.run(context.Background(), []string{l.link()}); code == 0 || len(tl.started) != 0 ||
+		isFile(filepath.Join(dir, "BlackOps.exe")) {
+		t.Errorf("a server with another program: %d, started %+v", code, tl.started)
+	}
+}
+
+// The launcher's list of Black Ops' own programs is what the server sends of them (server/gamefiles.go: t5Sends): the
+// library that Plutonium's program loads, and DirectX's installers, each of which Black Ops II comes with too.
+func TestBlackOpsPrograms(t *testing.T) {
+	programs := ownPrograms()
+	own, two := programs[titleT5.id], map[string]bool{}
+	for _, hash := range programs[titleT6.id] {
+		two[hash] = true
+	}
+	if own["binkw32.dll"] == "" || own["redist/directx/dxsetup.exe"] == "" {
+		t.Errorf("the list lacks what the game needs: %d programs", len(own))
+	}
+	for path, hash := range own {
+		if path != "binkw32.dll" && (!strings.HasPrefix(path, "redist/directx/") || !two[hash]) {
+			t.Errorf("%s (%s) is none of DirectX's installers as Black Ops II has them", path, hash)
+		}
+	}
+}
+
+// A PC without Black Ops starts nothing for a room that plays it on Plutonium, and downloads nothing where the server
+// sends none of that game's files. The server hears that the PC has no copy of the game.
 func TestBlackOpsNeedsTheGame(t *testing.T) {
 	l := newFakeServer(t)
 	l.play = launcherapi.Play{Player: "Ann", Room: "ABCD", Of: launcherapi.T5, Needs: "zone/Common/zombie_theater.ff",

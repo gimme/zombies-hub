@@ -294,9 +294,11 @@ func (la *launcher) gameFiles(ctx context.Context, srv *server, l link, play *la
 	} else if setup := filepath.Join(dir, "redist", "DirectX", "DXSETUP.exe"); first && t.onPlutonium() && isFile(setup) {
 		la.say("")
 		la.say("Should the game say a file is missing as it starts (d3dx9_43.dll, XINPUT1_3.dll, MSVCR100.dll): it needs")
-		la.say("DirectX's and Visual C++'s libraries, which these two of the game's own programs install, once:")
+		la.say("DirectX's or Visual C++'s libraries, which the game's own installers have. Run them once:")
 		la.say("  %s", setup)
-		la.say("  %s", filepath.Join(dir, "redist", "vcredist_x86.exe"))
+		if vc := filepath.Join(dir, "redist", "vcredist_x86.exe"); isFile(vc) { // Black Ops needs none
+			la.say("  %s", vc)
+		}
 	}
 	return dir, nil
 }

@@ -37,12 +37,55 @@ var gameTakes = map[string]func(rel string) bool{
 // (launcherapi.File): a map, by its name, for a file that only that map needs, or "" for one that every map needs. A
 // launcher downloads the packs of the maps that its player plays.
 //
+//   - t5, Black Ops: Zombies' files, all in one pack (t5Sends), for the rooms that play it on Plutonium.
 //   - t6, Black Ops II: what the server takes of it, all in one pack. Its maps share most of their files.
 //   - t7, Black Ops III: Zombies' files, a pack for each map that the game does not come with (t7Sends). That is far
 //     more than its server reads: the pictures and the sounds, which a server has no use for.
 var gameSends = map[string]func(rel string) (pack string, sends bool){
+	t5: func(rel string) (string, bool) { return "", t5Sends(rel) },
 	t6: func(rel string) (string, bool) { return "", t6Takes(rel) },
 	t7: t7Sends,
+}
+
+// What marks a file of Black Ops as one that a player's game on Plutonium needs for Zombies. The install folder has the
+// campaign and the multiplayer too, whose levels are fastfiles and videos of their own:
+//
+//   - zone/<language>: the fastfiles of Zombies (common_zombie, zombie_theater, zombietron), and the ones that the
+//     program loads whatever it plays (code_pre_gfx, code_post_gfx, common, patch, frontend). A language's fastfiles
+//     have its two letters first (en_zombie_theater.ff).
+//   - main: the archives of images and sounds, all of them. An archive has files of every mode.
+//   - main/video: Zombies' loading movies and ending (zombie), and the videos of every mode (default, treyarch,
+//     frontend).
+var (
+	t5SendsZone  = regexp.MustCompile(`^([a-z]{2}_)?(zombie|common_zombie|(code_pre_gfx|code_post_gfx|common|patch|frontend)\.)`)
+	t5SendsVideo = regexp.MustCompile(`^(zombie|(default|treyarch|frontend)\.)`)
+)
+
+// t5Sends reports whether a player's game on Plutonium needs the file at rel of a Black Ops install to play Zombies:
+// one of those above, the game's text and pictures in the install folder itself, with the one library there that
+// Plutonium's program loads (binkw32.dll), or DirectX's installers (redist/DirectX), which have the libraries that
+// Windows comes without (d3dx9_43.dll, XINPUT1_3.dll). Plutonium has the game's program itself.
+func t5Sends(rel string) bool {
+	rel = strings.ToLower(rel)
+	dir, name := path.Split(rel)
+	ext := path.Ext(name)
+	switch {
+	case dir == "":
+		return name == "binkw32.dll" || ext == ".txt" || ext == ".bmp"
+	case path.Dir(path.Dir(dir)) == "zone":
+		return ext == ".ff" && t5SendsZone.MatchString(name)
+	case dir == "main/":
+		return ext == ".iwd"
+	case dir == "main/video/":
+		return ext == ".bik" && t5SendsVideo.MatchString(name)
+	}
+	return dir == "redist/directx/"
+}
+
+// t5Sendable reports whether dir, a Black Ops install, has what a launcher knows a copy of the game by
+// (launcher/title.go: titleT5), for the server to send it to launchers.
+func t5Sendable(dir string) bool {
+	return isFile(filepath.Join(dir, "zone", "Common", "common_zombie.ff")) && isFile(filepath.Join(dir, "binkw32.dll"))
 }
 
 // What marks a file of Black Ops II as Zombies', by its folder. The game's three modes are three programs with one

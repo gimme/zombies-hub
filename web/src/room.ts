@@ -701,7 +701,7 @@ function showRoomVersus(v: View, room: Room, open: boolean): void {
 // to be ready again. The others see it, and the row says what it means for them (settingRow).
 const PLAYS_ON = [
   { value: 0, label: 'Browser', desc: 'Everyone plays in their browser.' },
-  { value: 1, label: 'Plutonium', desc: 'Everyone plays their own copy of Black Ops, on their PC. Up to 4 players, no mods.' },
+  { value: 1, label: 'Plutonium', desc: 'Everyone plays Black Ops on their own PC. Up to 4 players, no mods.' },
 ];
 
 function showRoomPlaysOn(room: Room, open: boolean): void {

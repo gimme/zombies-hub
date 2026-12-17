@@ -11,6 +11,9 @@ import (
 // game's own. The launcher has a list of those built in, with each program's path and the hash of its contents as
 // Steam installs it. The files that a game only reads (maps, sounds, pictures) are accepted as the server has them.
 
+//go:embed t5-programs.txt
+var t5ProgramList string
+
 //go:embed t6-programs.txt
 var t6ProgramList string
 
@@ -49,6 +52,7 @@ func knownPrograms(list string) map[string]string {
 // title's id: the lists that the launcher has built in.
 func ownPrograms() map[string]map[string]string {
 	return map[string]map[string]string{
+		titleT5.id: knownPrograms(t5ProgramList),
 		titleT6.id: knownPrograms(t6ProgramList),
 		titleT7.id: knownPrograms(t7ProgramList),
 	}

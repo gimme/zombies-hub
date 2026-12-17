@@ -39,6 +39,7 @@ type fakeServer struct {
 	fails    func(n int) bool                    // whether the nth call for what to play gets no answer
 	asked    []string                            // each call: its method and path, and its Range header where it has one
 	files    map[string]string                   // T6's game files, by path
+	t5       map[string]string                   // T5's game files, by path
 	t7       map[string]string                   // T7's game files, by path
 	packs    map[string]string                   // the pack of a file of T7's that is of a map's, by path
 	ofs      []string                            // the title that each call for what to play said the launcher is at
@@ -117,7 +118,7 @@ func (l *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	// a title's game files: their list, or one of them
 	of, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/launcher/"), "/")
-	files := map[string]map[string]string{launcherapi.T6: l.files, launcherapi.T7: l.t7}[of]
+	files := map[string]map[string]string{launcherapi.T5: l.t5, launcherapi.T6: l.files, launcherapi.T7: l.t7}[of]
 	sends := files != nil && (of == launcherapi.T6 && l.play.Downloads || l.play.Titles[of].Downloads)
 	path, ok := strings.CutPrefix(rest, "files/")
 	switch {
@@ -369,7 +370,7 @@ func newTestLauncher(t *testing.T, answers string) *testLauncher {
 		},
 		copies: func(*title) []string { return nil },
 		// the game's own programs, as the tests' game files have them
-		programs: map[string]map[string]string{titleT6.id: {"binkw32.dll": hashOf("bink")}},
+		programs: map[string]map[string]string{titleT5.id: {"binkw32.dll": hashOf("bink")}, titleT6.id: {"binkw32.dll": hashOf("bink")}},
 		tick:     10 * time.Millisecond,
 		poll:     5 * time.Millisecond, // the tests' server holds no call, so the launcher asks it this often
 		retry:    time.Millisecond,

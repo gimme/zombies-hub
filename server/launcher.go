@@ -97,12 +97,11 @@ type sentFiles struct {
 }
 
 // sending returns the game files of a title that the server sends to launchers, or nil when it sends none of the
-// title: it sends no game files (-download-rate), or has none of the title's to send. That is T6's folder, and for T7
-// the folder that has what a player's game needs of it (t7Send). It sends a launcher none of T5's: the players of a
-// room that plays it on Plutonium have their own copy of the game. A browser gets that game's files another way
-// (files.go).
+// title: it sends no game files (-download-rate), or has none of the title's to send. That is T6's folder, and for T5
+// and T7 the folder that has what a player's game needs of it (t5Send, t7Send). A launcher downloads T5 for the rooms
+// that play it on Plutonium. A browser gets that game's files another way (files.go).
 func (h *web) sending(of string) *sentFiles {
-	dir := map[string]string{t6: h.t6Dir, t7: h.t7Send}[of]
+	dir := map[string]string{t5: h.t5Send, t6: h.t6Dir, t7: h.t7Send}[of]
 	if !h.downloads || dir == "" {
 		return nil
 	}
@@ -113,7 +112,7 @@ func (h *web) sending(of string) *sentFiles {
 		if h.sent == nil {
 			h.sent = map[string]*sentFiles{}
 		}
-		s = &sentFiles{of: of, label: map[string]string{t6: "Black Ops II", t7: "Black Ops III"}[of], dir: dir,
+		s = &sentFiles{of: of, label: map[string]string{t5: "Black Ops", t6: "Black Ops II", t7: "Black Ops III"}[of], dir: dir,
 			sends: gameSends[of]}
 		h.sent[of] = s
 	}
@@ -122,8 +121,8 @@ func (h *web) sending(of string) *sentFiles {
 
 // listFiles lists the title's game files as they are now: the files in its folder that a player's game needs (gameSends),
 // each by its path, with its size, the hash of its contents, and its pack. The server stores the hashes (hashes.go),
-// so only the first listing reads the files (about 9 GB of Black Ops II, which takes a minute, and 87 GB of Black Ops
-// III, which takes several). The server sends files by this list until it makes the next one (listOf).
+// so only the first listing reads the files (about 8 GB of Black Ops and 9 GB of Black Ops II, which take a minute each,
+// and 87 GB of Black Ops III, which takes several). The server sends files by this list until it makes the next one (listOf).
 func (h *web) listFiles(s *sentFiles) *launcherFiles {
 	var entries []*manifestEntry
 	packs := map[string]string{}
