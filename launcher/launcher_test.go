@@ -263,11 +263,16 @@ type sentCalls struct {
 	base http.RoundTripper
 	mu   sync.Mutex
 	sent []string
+	// ready counts the calls that said that the PC has what the game needs
+	ready int
 }
 
 func (s *sentCalls) RoundTrip(r *http.Request) (*http.Response, error) {
 	s.mu.Lock()
 	s.sent = append(s.sent, r.Method+" "+r.URL.Path)
+	if r.URL.Query().Get("ready") == "1" {
+		s.ready++
+	}
 	s.mu.Unlock()
 	return s.base.RoundTrip(r)
 }

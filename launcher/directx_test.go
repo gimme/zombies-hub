@@ -95,18 +95,18 @@ func TestDirectX(t *testing.T) {
 	fails := func(what string, tl *testLauncher, link, lacks string) {
 		t.Helper()
 		tl.again("")
-		l.mu.Lock()
-		l.ready = nil
-		l.mu.Unlock()
+		tl.sent.mu.Lock()
+		tl.sent.ready = 0 // this launcher's own calls: the server may yet hear a call of a launcher that ended before
+		tl.sent.mu.Unlock()
 		want := "Black Ops II needs files of DirectX that this PC lacks (" + lacks + "). Install DirectX from " + directXSetup
 		if code := tl.run(context.Background(), []string{link}); code == 0 || len(tl.started) != 0 ||
 			!strings.Contains(tl.out.String(), want) {
 			t.Errorf("%s: %d, started %+v, and didn't say %q\n%s", what, code, tl.started, want, tl.out)
 		}
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		if slices.Contains(l.ready, true) {
-			t.Errorf("%s: the launcher said that the PC is ready", what)
+		tl.sent.mu.Lock()
+		defer tl.sent.mu.Unlock()
+		if tl.sent.ready != 0 {
+			t.Errorf("%s: the launcher said %d times that the PC is ready", what, tl.sent.ready)
 		}
 	}
 	l.play.Downloads = false
