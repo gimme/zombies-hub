@@ -271,7 +271,10 @@ wine_env() {
 # Plutonium's folder makes the game detect its own instead, and replace it (plutonium-mac-aio's lib/games.sh:
 # bo2_prepare). Black Ops picks its settings as it first starts, shadows among them, with which it froze on a Mac
 # (bo1_seed there). A first config with the settings that plutonium-mac-aio gives it keeps it from that, where it has
-# none. The game writes the rest of the file as it ends.
+# none. Its last line has the right mouse button aim for as long as it is held, where the game's default has a press
+# switch the aim, as the launcher's first settings on a PC have it (first.go). The game writes the rest of the file as
+# it ends. Black Ops II has its keys in a file of their own, which it reads after its default keys: its first one has
+# that line alone.
 profile() {
     local mode file
     mkdir -p "$plutonium/storage/t6/players"
@@ -279,11 +282,16 @@ profile() {
         file=$plutonium/storage/t6/players/hardware_$mode.chp
         [ -f "$file" ] || head -c 4096 /dev/zero > "$file"
     done
+    file=$plutonium/storage/t6/players/bindings_zm.bdg
+    [ -f "$file" ] || printf 'bind MOUSE2 "+speed_throw"\n' > "$file"
     file=$plutonium/storage/t5/players/config.cfg
     if [ ! -f "$file" ]; then
         mkdir -p "$plutonium/storage/t5/players"
-        printf 'seta %s "%s"\n' com_first_time_pc 0 com_recommendedSet 1 sm_enable 0 r_aaSamples 2 \
-            r_blur_allowed 0 r_distortion 0 com_maxfps 0 > "$file"
+        {
+            printf 'seta %s "%s"\n' com_first_time_pc 0 com_recommendedSet 1 sm_enable 0 r_aaSamples 2 \
+                r_blur_allowed 0 r_distortion 0 com_maxfps 0
+            printf 'bind MOUSE2 "+speed_throw"\n'
+        } > "$file"
     fi
 }
 

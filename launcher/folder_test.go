@@ -565,7 +565,8 @@ func TestMenuChoosesTheFolder(t *testing.T) {
 	g.mu.Lock()
 	first := g.all[0]
 	g.mu.Unlock()
-	if typed := first.typed(); len(typed) != 0 || !first.stopped.Load() {
+	// it was told to quit, as the launcher closes a game on Plutonium, and nothing else
+	if typed := first.typed(); len(typed) != 1 || typed[0] != quitLine || !first.stopped.Load() {
 		t.Errorf("the game from the files downloaded was told %q, or not closed", typed)
 	}
 	// the player closes the game, and joins again: the run finds the game files anew

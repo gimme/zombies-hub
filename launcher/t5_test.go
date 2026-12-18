@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,14 +46,17 @@ func TestBlackOpsOnPlutonium(t *testing.T) {
 	own := t5Copy(t, "zombie_theater")
 	tl := newTestLauncher(t, "")
 	tl.joinEvery = time.Second
+	tl.screen = func() (int, int, int) { return 1920, 1080, 60 }
 	tl.copies = func(of *title) []string { return map[*title][]string{titleT5: {own}}[of] }
 	var mu sync.Mutex
 	var games []*fakeGame
+	var settings []byte // the game's config on Plutonium, as the game finds it when it starts
 	tl.start = func(exe, line, dir string) (game, error) {
 		g := &fakeGame{}
 		g.open.Store(true)
 		mu.Lock()
 		defer mu.Unlock()
+		settings, _ = os.ReadFile(filepath.Join(tl.plutonium, filepath.FromSlash(t5Config)))
 		tl.started, games = append(tl.started, started{exe, line, dir}), append(games, g)
 		return g, nil
 	}
@@ -87,6 +91,10 @@ func TestBlackOpsOnPlutonium(t *testing.T) {
 	mu.Lock()
 	if got := tl.started[0]; got.line != want || got.dir != tl.plutonium {
 		t.Errorf("started: %+v, not %s", got, want)
+	}
+	// the PC's first game of Black Ops on Plutonium found the launcher's settings, for the PC's screen
+	if !strings.Contains(string(settings), "seta r_mode \"1920x1080\"\n") {
+		t.Errorf("the game started with the config %q", settings)
 	}
 	mu.Unlock()
 	for _, name := range []string{"games/t5sp.exe", "games/t6zm.exe"} {

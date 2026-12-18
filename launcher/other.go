@@ -28,6 +28,8 @@ func librariesDir() string { return "" }
 
 func unpackCab(pack, name, dir string) error { return errWindows }
 
+func mainScreen() (width, height, hertz int) { return 0, 0, 0 }
+
 func unixFile(file string) string { return file }
 
 func winsockPort() (int, error) { return 0, errWindows }

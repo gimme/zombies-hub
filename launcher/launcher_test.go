@@ -504,9 +504,14 @@ func TestCommandLine(t *testing.T) {
 		{`D:\Ga"mes`, "Ann", "x", "h:1", ""},
 		{"", "Ann", "x", "h:1", ""},
 	} {
-		if got, err := commandLine(titleT6, exe, tc.dir, tc.name, tc.password, tc.server); got != tc.want || (err == nil) != (tc.want != "") {
+		if got, err := commandLine(titleT6, exe, tc.dir, tc.name, "", tc.password, tc.server); got != tc.want || (err == nil) != (tc.want != "") {
 			t.Errorf("%+v: %q, %v", tc, got, err)
 		}
+	}
+	// a game's first settings are after the name, and before what joins the game to the room's
+	want := `"` + exe + `" t6zm "` + dir + `" -lan +name "Ann" +set r_fullscreen 2 +set password x +connect h:1`
+	if got, err := commandLine(titleT6, exe, dir, "Ann", " +set r_fullscreen 2", "x", "h:1"); got != want || err != nil {
+		t.Errorf("with first settings: %q, %v", got, err)
 	}
 }
 
@@ -1410,10 +1415,13 @@ func TestStaysRestartsForTheNextGame(t *testing.T) {
 	set(func(play *launcherapi.Play) { play.Game, play.Plutonium = gameOf("second", false), 2 })
 	eventually(t, "the launcher started the player's game again for the next game's Plutonium", func() bool { return started() == 2 })
 	mu.Lock()
-	// the first game was told nothing for the next game: at most the line for its own room's game, which was up
-	if !games[0].stopped.Load() || len(games[0].typed()) > 1 || !slices.Equal(revisions, []int{1, 2}) {
+	// the first game was told nothing for the next game: at most the line for its own room's game, which was up, and
+	// then to quit, as the launcher closes a game on Plutonium, so that the game saves its settings
+	told := games[0].typed()
+	if n := len(told); !games[0].stopped.Load() || n == 0 || n > 2 || told[n-1] != quitLine ||
+		!slices.Equal(revisions, []int{1, 2}) {
 		t.Errorf("the first game: closed %v, told %q; the revisions the games started with: %v",
-			games[0].stopped.Load(), games[0].typed(), revisions)
+			games[0].stopped.Load(), told, revisions)
 	}
 	games[1].refuse.Store(true)
 	mu.Unlock()

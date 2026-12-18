@@ -216,6 +216,43 @@ func unpackCab(pack, name, dir string) error {
 	return nil
 }
 
+var enumDisplaySettingsW = user32.NewProc("EnumDisplaySettingsW")
+
+// displayMode is the mode of a display as Windows tells it (DEVMODEW). The launcher reads the size and the rate of
+// it. What is between them is for printers, or is of no use here.
+type displayMode struct {
+	device                   [32]uint16
+	spec, driver, size       uint16
+	driverExtra              uint16
+	fields                   uint32
+	position                 [2]int32
+	orientation, fixedOutput uint32
+	color, duplex            int16
+	yResolution, ttOption    int16
+	collate                  int16
+	form                     [32]uint16
+	logPixels                uint16
+	bitsPerPel               uint32
+	width, height            uint32
+	flags                    uint32
+	frequency                uint32
+	rest                     [8]uint32
+}
+
+// mainScreen returns the mode that the PC's main screen is in: its size in pixels, and how often it refreshes in a
+// second. The size is the screen's own, whatever Windows scales the programs on it by: it is what the game counts in.
+// Each is 0 where Windows doesn't say.
+func mainScreen() (width, height, hertz int) {
+	const currentSettings = 0xFFFFFFFF // ENUM_CURRENT_SETTINGS: the mode that the display is in now
+	mode := displayMode{}
+	mode.size = uint16(unsafe.Sizeof(mode))
+	// no display is named: Windows then tells of the main one
+	if ok, _, _ := enumDisplaySettingsW.Call(0, currentSettings, uintptr(unsafe.Pointer(&mode))); ok == 0 {
+		return 0, 0, 0
+	}
+	return int(mode.width), int(mode.height), int(mode.frequency)
+}
+
 // unixFile returns a file of the Mac's, by its path there, as the launcher reaches it in Wine: on drive Z, which is
 // the Mac's whole disk.
 func unixFile(file string) string { return "Z:" + strings.ReplaceAll(file, "/", `\`) }

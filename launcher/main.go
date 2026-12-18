@@ -55,6 +55,8 @@
 //     under the player's name in the game, with the game's password (launch.go). For a player in no room, it has the
 //     PC ready by then for the title that the link names, with the map that it names, and starts nothing: the
 //     lobby's Play local asks for that (play).
+//   - gives a PC's first game on Plutonium its first settings, for the PC's screen, where Plutonium's folder has
+//     none (first.go: firstSettings).
 //   - stays with the player's game for as long as it runs, with no window, as the player's one launcher. The
 //     player's game joins the room's next game from its menu, and the room's game again when the player asks: the
 //     launcher types the line that connects it into the game's console (rejoin). When the game can't join that way,
@@ -171,7 +173,10 @@ type launcher struct {
 	libraries string
 	directX   []directXLibrary
 	unpack    func(pack, name, dir string) error
-	tick      time.Duration // between two looks at whether the player's game still runs (stay)
+	// screen returns the mode of the PC's main screen: its size in pixels, and how often it refreshes in a second,
+	// each 0 where Windows doesn't say. A game's first settings are for it (firstSettings).
+	screen func() (width, height, hertz int)
+	tick   time.Duration // between two looks at whether the player's game still runs (stay)
 	// joinEvery is how long a game of Black Ops II is given to get into a room's game before the launcher has it ask
 	// again (stayWith); 0 for the default, ten seconds.
 	joinEvery time.Duration
@@ -316,7 +321,8 @@ func main() {
 		status: os.Stdout,
 		start:  startProgram, rerun: rerun, register: register, unregister: unregister, later: removeLater,
 		copies: steamCopies, libraries: librariesDir(), directX: directXLibraries, unpack: unpackCab,
-		tick: time.Second, retry: time.Second, away: 5 * time.Minute,
+		screen: mainScreen,
+		tick:   time.Second, retry: time.Second, away: 5 * time.Minute,
 		stays: link, tray: showTray, pick: pickFolder, chosen: make(chan struct{}, 1),
 	}
 	la.notify, la.confirm, la.turn, la.pressed, la.solos, la.hide = la.tell, la.yes, turn, pressed, solos, func() {}
@@ -1140,20 +1146,21 @@ func (la *launcher) launchPlutonium(ctx context.Context, srv *server, l link, pl
 		return nil, "", err
 	}
 	exe := filepath.Join(la.plutonium, filepath.FromSlash(plutonium.Bootstrapper))
-	line, err := commandLine(t, exe, dir, to.Name, to.Password, l.host+":"+strconv.Itoa(to.Port))
-	if err != nil {
-		return nil, "", err
-	}
 	if err := la.wineKnowsScreens(); err != nil {
 		return nil, "", err
 	}
 	if err := la.haveDirectX(ctx, srv, play, dir); err != nil {
 		return nil, "", err
 	}
+	line, err := commandLine(t, exe, dir, to.Name, la.firstSettings(t), to.Password, l.host+":"+strconv.Itoa(to.Port))
+	if err != nil {
+		return nil, "", err
+	}
 	g, err := la.start(exe, line, la.plutonium)
 	if err != nil {
 		return nil, "", fmt.Errorf("Plutonium couldn't be started: %v\n\n%s", err, la.plutoniumHint())
 	}
+	g = plutoniumGame{g, la.tick}
 	la.started(g)
 	la.launched = true
 	la.tellPlutonium(t, dir)
@@ -1659,19 +1666,20 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		}
 	} else {
 		exe := filepath.Join(la.plutonium, filepath.FromSlash(plutonium.Bootstrapper))
-		line, err := aloneLine(t, exe, from, play.Player)
-		if err != nil {
-			return err
-		}
 		if err := la.wineKnowsScreens(); err != nil {
 			return err
 		}
 		if err := la.haveDirectX(ctx, srv, play, from); err != nil {
 			return err
 		}
+		line, err := aloneLine(t, exe, from, play.Player, la.firstSettings(t))
+		if err != nil {
+			return err
+		}
 		if g, err = la.start(exe, line, la.plutonium); err != nil {
 			return fmt.Errorf("Plutonium couldn't be started: %v\n\n%s", err, la.plutoniumHint())
 		}
+		g = plutoniumGame{g, la.tick}
 		rev = (&plutonium.Copy{Dir: la.plutonium, Needs: plutonium.Both, State: "zombies-launcher-files.json"}).Revision()
 	}
 	la.started(g)

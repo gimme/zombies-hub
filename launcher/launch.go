@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var (
@@ -21,12 +22,13 @@ var (
 // server, with the game's password. LAN mode fits because the room's game is a LAN server: it asks Plutonium's own servers for nothing. The room's
 // page shows the same name, password and address in a line for the game's console, for joining by hand
 // (web/src/windows.ts: t6Console). The game parses the command line itself, so the values that the server and the
-// player's PC put into it are checked: a quote or a plus in the wrong place would be another command.
-func commandLine(t *title, exe, dir, name, password, server string) (string, error) {
+// player's PC put into it are checked: a quote or a plus in the wrong place would be another command. first is what
+// the launcher itself adds for a game's first start (firstSettings), or "".
+func commandLine(t *title, exe, dir, name, first, password, server string) (string, error) {
 	if _, err := joinAs(name, password, server); err != nil {
 		return "", err
 	}
-	line, err := aloneLine(t, exe, dir, name)
+	line, err := aloneLine(t, exe, dir, name, first)
 	if err != nil {
 		return "", err
 	}
@@ -35,13 +37,36 @@ func commandLine(t *title, exe, dir, name, password, server string) (string, err
 
 // aloneLine returns the command line that starts the player's game at its menu, to play alone (the lobby's Play
 // offline), as commandLine does but with no room's game to join. In LAN mode the game needs nothing of Plutonium's
-// servers, nor an account there.
-func aloneLine(t *title, exe, dir, name string) (string, error) {
+// servers, nor an account there. first is the settings that the launcher gives the game for its first start on the
+// PC, as the line has them, each after a space (firstSettings), or "".
+func aloneLine(t *title, exe, dir, name, first string) (string, error) {
 	dir = strings.TrimRight(dir, `\/`) // a backslash before the closing quote would escape it
 	if strings.ContainsAny(exe+dir, "\"\r\n") || dir == "" {
 		return "", fmt.Errorf("The game can't be started from the folder %q.", dir)
 	}
-	return fmt.Sprintf(`"%s" %s "%s" -lan +name "%s"`, exe, t.program, dir, gameName(name)), nil
+	return fmt.Sprintf(`"%s" %s "%s" -lan +name "%s"`, exe, t.program, dir, gameName(name)) + first, nil
+}
+
+// quitLine is the command of a game's console that quits the game, as its menu's Quit does.
+const quitLine = "quit"
+
+// plutoniumGame is a game on Plutonium that the launcher started. The launcher closes it as its player does: with the
+// quit command of its console, at which the game saves its settings. Black Ops II writes its window and its graphics
+// only when it is quit, or its window is closed (first.go). A game that takes no line, or that still runs 8 seconds
+// after it, is closed as any program is, as every such game was before. tick is the launcher's (launcher.tick).
+type plutoniumGame struct {
+	game
+	tick time.Duration
+}
+
+func (p plutoniumGame) stop() {
+	if p.game.running() && p.game.join(quitLine) == nil {
+		step := max(p.tick, 10*time.Millisecond) / 10 // 8 seconds in all, for a launcher that looks each second
+		for i := 0; i < 80 && p.game.running(); i++ {
+			time.Sleep(step)
+		}
+	}
+	p.game.stop()
 }
 
 // consoleLine returns the line that joins a game that runs to a room's game, for the game's console (game.join). It
