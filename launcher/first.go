@@ -21,13 +21,30 @@ import (
 //     corpses. Black Ops II is a window of 800x600, with no anti-aliasing and no ambient occlusion, and the least of
 //     its shadows, its depth of field and its texture filtering.
 //
-// In both, a press of the key to aim switches the aim on, and the next one off.
-//
 // So the launcher gives a game its first settings itself (firstSettings), as it starts the game, where Plutonium's
 // folder has none. What is there stays as it is: it is the player's own, from an earlier game or from Plutonium's own
-// launcher. The settings are a window without borders over the PC's main screen, in the screen's own mode, the best
-// of the game's graphics, and the right mouse button aiming for as long as it is held, as it does in the browser's
-// game. The two games keep their settings in different ways, so the launcher gives them in different ways.
+// launcher. The settings are a window without borders over the PC's main screen, in the screen's own mode, and the
+// best of the game's graphics. The two games keep their settings in different ways, so the launcher gives them in
+// different ways.
+//
+// # Keys
+//
+// A game's own default keys are of its time too, and each game has its own. In Black Ops and Black Ops II, a press of
+// the key to aim switches the aim on, and the next one off. The knife is on V alone, and the tactical grenade on 4. Q
+// and E are the keys to lean, F uses, and Ctrl goes prone. The wheel switches weapons, and in Black Ops 1 does too
+// (default_controls.cfg in Black Ops' zone en_code_pre_gfx, and default_mp_controls_english.cfg in Black Ops II's
+// code_pre_gfx_zm).
+//
+// Where the server's host has the project's keys on (launcherapi.Play.SensibleKeybinds, the server's
+// ZOMBIES_SENSIBLE_KEYBINDS), a game's first settings have them. Where the host has not, the launcher gives a game no
+// key, and it starts with its own. The project's keys are the same in every game, as far as the games go: the right
+// mouse button aims for as long as it is held, the mouse's fourth button is the knife's too, beside V, Q switches
+// weapons, E uses, F throws the tactical grenade, and Ctrl and C change stance. Both games here get those (firstKeys),
+// and Black Ops two keys more, which Black Ops II has as its own (t5Keys). They are the keys that the browser's game
+// has on such a server (bo1-zombies/src/qcommon/common.cpp: com_zombiesSensibleControls), so Black Ops has the same
+// keys in the browser and on Plutonium. Every other key stays the game's own: 4 throws the tactical grenade too, in
+// both games, and the d-pad's four slots, which have the player's equipment and the like, are where each game has
+// them. Black Ops III, which BOIII runs, has its keys in a file of its own (boiii.go: t7Keys).
 //
 // # Black Ops
 //
@@ -48,8 +65,10 @@ import (
 //     texture filtering, as the browser's game recommends it (bo1-zombies/src/qcommon/common.cpp: Com_SetRecommended).
 //   - com_recommendedSet, which tells the game that its recommended settings are set: it then sets none over these.
 //     com_first_time_pc tells it that this is not its first start, as the Mac's first config does.
-//   - The key to aim (aimHeld). The game sets its default keys before it reads the config, so the config's line
-//     changes that key alone.
+//   - The keys (t5Keys), where the host has them on. The game sets its default keys before it reads the config, so
+//     the config's lines change those keys alone. Its unbind takes a letter in lower case alone: with unbind E in its
+//     first config, the game kept E's default, and with unbind e it had none (Plutonium r5369, under Wine, December
+//     2026). The game then writes the config anew, with every key.
 //
 // It has no volumes: the engine's are full.
 //
@@ -72,13 +91,18 @@ import (
 //
 // The game's own defaults are no wait for the screen and 200 frames a second at most, which stay. Its keys are in a
 // file of their own, players/bindings_zm.bdg, which it reads after its default keys. The launcher writes the first
-// one, with the key to aim alone, where Plutonium's folder has none.
+// one, with the keys alone (firstKeys), where Plutonium's folder has none and the host has the keys on. The game takes
+// the file's bind lines over its default keys, and writes the file anew with every key. It takes no unbind line: with
+// one for E in its first file, in either case, the game wrote E with the key's default (Plutonium r5369, under Wine,
+// December 2026). The project's keys free none there: each key that loses its command gets another.
 //
 // # A Mac
 //
-// On a Mac the launcher gives none of this. The script that runs it there writes Black Ops' first config, with what
-// plays well on an Apple GPU, and an empty profile for Black Ops II, which then picks its own settings, and the key to
-// aim of both (mac.sh: profile).
+// On a Mac the launcher gives no window and no graphics. The script that runs it there writes Black Ops' first config,
+// with what plays well on an Apple GPU, and an empty profile for Black Ops II, which then picks its own settings
+// (mac.sh: profile). The keys are the launcher's to give there too, as it alone hears what the server's host has on.
+// Black Ops II gets its first file of keys as on a PC. Black Ops gets its keys at the end of the script's first
+// config, for as long as that config has no line of keys: a config that the game has written has them all (hasKeys).
 
 // The files of a game's settings on Plutonium, by their paths in Plutonium's folder: Black Ops' config, and the
 // profile and the keys of Black Ops II's Zombies.
@@ -88,9 +112,23 @@ const (
 	t6Keys    = "storage/t6/players/bindings_zm.bdg"
 )
 
-// aimHeld is the line of a game's config, or of its file of keys, that has the right mouse button aim for as long as
-// it is held.
-const aimHeld = `bind MOUSE2 "+speed_throw"`
+// firstKeys are the lines of a game's config, or of its file of keys, for the project's keys that both games lack,
+// whose own defaults for them are the same. The right mouse button aims for as long as it is held. The mouse's fourth
+// button is the knife's, as V stays. Q switches weapons, where it leaned left. E uses, where it leaned right, so no
+// key leans. F throws the tactical grenade, as 4 stays, where it used. Ctrl changes stance, a tap to crouch and a hold
+// to go prone, where it went prone.
+const firstKeys = `bind MOUSE2 "+speed_throw"` + "\n" + `bind MOUSE4 "+melee"` + "\n" + `bind Q "weapnext"` + "\n" +
+	`bind E "+activate"` + "\n" + `bind F "+smoke"` + "\n" + `bind CTRL "+stance"` + "\n"
+
+// t5Keys are the lines of Black Ops' first config for its keys, which make them the keys of the browser's game:
+// firstKeys, and two keys that Black Ops II has so as its own. C changes stance, where it toggled crouch, and 1 is
+// free, which switched weapons, as Q does now.
+const t5Keys = firstKeys + `bind C "+stance"` + "\n" + "unbind 1\n"
+
+// keysSaid is what the launcher says of a game's first keys.
+const keysSaid = "Its keys are the server's: the right mouse button held aims, the mouse's fourth button is the " +
+	"knife's as well as V, Q switches weapons, E uses, F throws the tactical grenade as well as 4, and Ctrl changes " +
+	"stance. "
 
 // t5Settings are the settings of Black Ops' first config that are the same on every PC, in the file's order.
 var t5Settings = [][2]string{
@@ -115,8 +153,9 @@ var t6Settings = [][2]string{
 }
 
 // t5FirstConfig returns Black Ops' first config for a PC whose main screen is width by height pixels, and refreshes
-// hertz times a second, or 0 where that is not known.
-func t5FirstConfig(width, height, hertz int) string {
+// hertz times a second, or 0 where that is not known. With keys it has the project's default keys, and without them
+// no key, which leaves the game its own.
+func t5FirstConfig(width, height, hertz int, keys bool) string {
 	var b strings.Builder
 	set := func(name, value string) { fmt.Fprintf(&b, "seta %s \"%s\"\n", name, value) }
 	set("r_fullscreen", "0")
@@ -130,7 +169,9 @@ func t5FirstConfig(width, height, hertz int) string {
 	for _, s := range t5Settings {
 		set(s[0], s[1])
 	}
-	b.WriteString(aimHeld + "\n")
+	if keys {
+		b.WriteString(t5Keys)
+	}
 	return b.String()
 }
 
@@ -153,19 +194,30 @@ func missing(file string) bool {
 	return os.IsNotExist(err)
 }
 
+// hasKeys reports whether a config has a line of keys. A config that the game has written has every key, after a line
+// that frees them all.
+func hasKeys(config string) bool {
+	for _, line := range strings.Split(config, "\n") {
+		switch word, _, _ := strings.Cut(strings.TrimSpace(line), " "); strings.ToLower(word) {
+		case "bind", "unbind", "unbindall":
+			return true
+		}
+	}
+	return false
+}
+
 // firstSettings gives the game of the title t its first settings, where the PC's copy of Plutonium has none, as the
 // launcher is about to start the game. It writes the files that have them, and returns what of them goes on the game's
-// command line (aloneLine), or "". It gives none on a Mac, and none where Windows doesn't say the size of the main
-// screen: the game then starts as it does by itself. So it does when a file can't be written, which the launcher only
-// says.
-func (la *launcher) firstSettings(t *title) string {
-	if la.mac != "" || la.screen == nil {
-		return ""
+// command line (aloneLine), or "". keys is whether the server's host has the project's default keys on: the first
+// settings then have them, and otherwise no key. It gives no window and no graphics on a Mac, and none where Windows
+// doesn't say the size of the main screen: the game then starts as it does by itself. So it does when a file can't be
+// written, which the launcher only says.
+func (la *launcher) firstSettings(t *title, keys bool) string {
+	width, height, hertz := 0, 0, 0
+	if la.mac == "" && la.screen != nil {
+		width, height, hertz = la.screen()
 	}
-	width, height, hertz := la.screen()
-	if width <= 0 || height <= 0 {
-		return ""
-	}
+	screen := width > 0 && height > 0 // a PC whose main screen Windows tells the size of
 	in := func(path string) string { return filepath.Join(la.plutonium, filepath.FromSlash(path)) }
 	write := func(file, text string) bool {
 		if err := writeFile(file, []byte(text)); err != nil {
@@ -174,18 +226,34 @@ func (la *launcher) firstSettings(t *title) string {
 		}
 		return true
 	}
-	const has = "%s has no settings on this PC's Plutonium yet. It starts with the launcher's: a window without " +
-		"borders over the main screen (%dx%d), the best graphics, and the right mouse button held to aim. "
+	has := "%s has no settings on this PC's Plutonium yet. It starts with the launcher's: a window without borders " +
+		"over the main screen (%dx%d), and the best graphics. "
+	if keys {
+		has += keysSaid
+	}
 	switch t {
 	case titleT5:
-		if file := in(t5Config); missing(file) && write(file, t5FirstConfig(width, height, hertz)) {
-			la.say(has+"Every volume is full. The game's options change them.", t.name, width, height)
+		file := in(t5Config)
+		switch {
+		case screen && missing(file):
+			if write(file, t5FirstConfig(width, height, hertz, keys)) {
+				la.say(has+"Every volume is full. The game's options change them.", t.name, width, height)
+			}
+		case la.mac != "" && keys:
+			// the Mac's script wrote the first config, and the game has written none since
+			if data, err := os.ReadFile(file); err == nil && !hasKeys(string(data)) {
+				text := string(data)
+				if text != "" && !strings.HasSuffix(text, "\n") {
+					text += "\n"
+				}
+				write(file, text+t5Keys)
+			}
 		}
 	case titleT6:
-		if file := in(t6Keys); missing(file) {
-			write(file, aimHeld+"\n")
+		if file := in(t6Keys); keys && missing(file) {
+			write(file, firstKeys)
 		}
-		if missing(in(t6Profile)) {
+		if screen && missing(in(t6Profile)) {
 			la.say(has+"The game saves them, with what its options change, when it is closed.", t.name, width, height)
 			return t6FirstLine(width, height)
 		}

@@ -112,7 +112,7 @@ test('a player down is revived by the other', async ({ server, players }) => {
     }
     const held = Date.now();
     let syrette = 0;
-    await roy.page.keyboard.down('KeyE');
+    await roy.page.keyboard.down('KeyF');
     try {
       while (!up) {
         p = (await roy.ask()) || p;
@@ -129,7 +129,7 @@ test('a player down is revived by the other', async ({ server, players }) => {
         await sleep(250);
       }
     } finally {
-      await roy.page.keyboard.up('KeyE');
+      await roy.page.keyboard.up('KeyF');
     }
     roy.note(`revived her: use held for ${((Date.now() - held) / 1000).toFixed(1)} s`);
   })();

@@ -11,6 +11,8 @@ export interface ServerInfo {
   dev?: boolean;
   /** The server sends game files to browsers. */
   downloads?: boolean;
+  /** A new player's games start with the project's own default keys (the server's ZOMBIES_SENSIBLE_KEYBINDS). */
+  sensibleKeybinds?: boolean;
   /** The address of the launcher's latest release, for the player to install it. */
   launcher?: string;
   /** The address, in that release, of the script that installs the launcher on a Mac. */

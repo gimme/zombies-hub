@@ -1152,7 +1152,7 @@ func (la *launcher) launchPlutonium(ctx context.Context, srv *server, l link, pl
 	if err := la.haveDirectX(ctx, srv, play, dir); err != nil {
 		return nil, "", err
 	}
-	line, err := commandLine(t, exe, dir, to.Name, la.firstSettings(t), to.Password, l.host+":"+strconv.Itoa(to.Port))
+	line, err := commandLine(t, exe, dir, to.Name, la.firstSettings(t, play.SensibleKeybinds), to.Password, l.host+":"+strconv.Itoa(to.Port))
 	if err != nil {
 		return nil, "", err
 	}
@@ -1661,7 +1661,7 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 	var g game
 	rev := 0
 	if t == titleT7 {
-		if g, err = la.startBoiii(from, play.Player); err != nil {
+		if g, err = la.startBoiii(from, play.Player, play.SensibleKeybinds); err != nil {
 			return err
 		}
 	} else {
@@ -1672,7 +1672,7 @@ func (la *launcher) alone(ctx context.Context, srv *server, l link, play *launch
 		if err := la.haveDirectX(ctx, srv, play, from); err != nil {
 			return err
 		}
-		line, err := aloneLine(t, exe, from, play.Player, la.firstSettings(t))
+		line, err := aloneLine(t, exe, from, play.Player, la.firstSettings(t, play.SensibleKeybinds))
 		if err != nil {
 			return err
 		}
@@ -1709,7 +1709,7 @@ func (la *launcher) launchBoiii(ctx context.Context, srv *server, play *launcher
 	if err != nil {
 		return nil, "", err
 	}
-	g, err := la.startBoiii(dir, play.Game.Name)
+	g, err := la.startBoiii(dir, play.Game.Name, play.SensibleKeybinds)
 	if err != nil {
 		return nil, "", err
 	}

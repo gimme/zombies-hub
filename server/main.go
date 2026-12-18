@@ -205,6 +205,7 @@ func run() int {
 	cheats := flag.Bool("cheats", envInt("ZOMBIES_CHEATS", 0) != 0, "run games with cheats on (devmap), for tests (ZOMBIES_CHEATS=1)")
 	downloadRate := flag.String("download-rate", env("ZOMBIES_DOWNLOAD_RATE", ""), "send browsers and launchers the game files, at most this many bits a second in total (40M, 500k, 1G), or unlimited; empty sends none (ZOMBIES_DOWNLOAD_RATE)")
 	sendDir := flag.String("send-dir", env("ZOMBIES_SEND_DIR", ""), "game files that the server sends to launchers from another folder than its games read: a folder t7 there is a Black Ops III install, for a server whose t7 in -game-dir has only what a server reads of it; empty: it sends from -game-dir (ZOMBIES_SEND_DIR)")
+	sensible := flag.Bool("sensible-keybinds", envInt("ZOMBIES_SENSIBLE_KEYBINDS", 0) != 0, "give a new player's games the project's own keys in the place of some of each game's, which are of its time and differ from game to game: the right mouse button aims while it is held, the mouse's fourth button is the knife's too, Q switches weapons, E uses, F throws the tactical grenade, and Ctrl changes stance; a player who has played keeps their keys; without it every game starts with its own default keys (ZOMBIES_SENSIBLE_KEYBINDS=1)")
 	logGames := flag.Bool("log-games", envInt("ZOMBIES_LOG_GAMES", 0) != 0, "have the log take all of each game's output, and not only the lines that the server reads or that name a problem; each game's log file has all of it either way (ZOMBIES_LOG_GAMES=1)")
 	hangTimeout := flag.Duration("hang-timeout", envDuration("ZOMBIES_HANG_TIMEOUT", time.Minute), "how long a game may run no frame, or answer no one, before it ends; 0: never (ZOMBIES_HANG_TIMEOUT)")
 	discordID := flag.String("discord-client-id", env("ZOMBIES_DISCORD_CLIENT_ID", ""), "have players sign in with Discord: your Discord application's client ID (needs -discord-client-secret) (ZOMBIES_DISCORD_CLIENT_ID)")
@@ -473,7 +474,7 @@ func run() int {
 	}
 	pages := &web{certs: certs, publicPort: *publicPort, pageDir: *webPage, buildDir: eng.Web,
 		pipelinesDir: eng.Pipelines, gameDir: t5Files,
-		dev: *dev, lobby: l, downloads: downloads, pace: &pacer{rate: rate},
+		dev: *dev, sensible: *sensible, lobby: l, downloads: downloads, pace: &pacer{rate: rate},
 		hashes: fileHashes{file: filepath.Join(*dataDir, "hashes.tsv")}}
 	if len(t6Maps) > 0 {
 		pages.t6Dir = t6Files
@@ -622,6 +623,11 @@ func run() int {
 		log.Printf("server: games run as user %d, server as user %d", gameUID, os.Getuid())
 	} else {
 		log.Printf("server: warning: games run as the server's user (%d), so a compromised game could read the database. Start the container as root: its entrypoint then gives games a separate user", os.Getuid())
+	}
+	if *sensible {
+		log.Printf("server: sensible keybinds: on; a new player's games start with the project's default keys")
+	} else {
+		log.Printf("server: sensible keybinds: off (ZOMBIES_SENSIBLE_KEYBINDS not set); each game starts with its own default keys")
 	}
 	switch {
 	case !downloads:

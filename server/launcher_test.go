@@ -850,6 +850,28 @@ func TestLauncherSaysWhatTheCopyHas(t *testing.T) {
 	}
 }
 
+// A server whose host turned on the project's default keys says so to the page and to a launcher, which give them to
+// the games that they start. A server whose host did not says nothing of them to either.
+func TestSaysSensibleKeybinds(t *testing.T) {
+	l := testLobby(t)
+	ann := l.hello("", "Ann")
+	for _, on := range []bool{false, true} {
+		h := &web{lobby: l, pageDir: t.TempDir(), publicPort: 4000, sensible: on, pace: &pacer{}}
+		_, body := asLauncher(h, http.MethodGet, "/launcher/play", ann.Key, "")
+		var play launcherapi.Play
+		if err := json.Unmarshal([]byte(body), &play); err != nil {
+			t.Fatalf("the server's answer to a launcher: %v: %q", err, body)
+		}
+		srv := httptest.NewServer(h)
+		_, page := get(t, srv.URL+"/server")
+		srv.Close()
+		if play.SensibleKeybinds != on || strings.Contains(body, "sensibleKeybinds") != on ||
+			strings.Contains(page, `"sensibleKeybinds":true`) != on || strings.Contains(page, "sensibleKeybinds") != on {
+			t.Errorf("with the default keys %v, the server tells a launcher %q, and the page %q", on, body, page)
+		}
+	}
+}
+
 // A launcher starts the titles that a player's PC plays. The server tells it of each one that it hosts, takes it for
 // a title only from the version that plays the title, and keeps what it says of a title's game folder apart from
 // another title's.

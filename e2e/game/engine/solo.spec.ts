@@ -8,6 +8,11 @@
 // shows; game over ends the game, and the page is back in the lobby, saying so: the page stays, its engine's memory
 // freed. There the settings menu shows what the game kept, and she changes more in it; she plays again, and the game
 // starts with all of them: the browser keeps her config in its store (web/public/store.js: players/).
+//
+// Her server's host has the project's default keys on (ZOMBIES_SENSIBLE_KEYBINDS), as the templates of a server have
+// it, so her keys are those: the menu shows them before her first game, and the same from the config that the game
+// wrote. On a server without them, the second test's, a new player's keys are the game's own, in the menu and in the
+// game alike.
 import { expect, map, Player, test } from '../fixtures';
 import { loadingMovie, outro } from '../play';
 
@@ -49,6 +54,31 @@ async function settings(p: Player): Promise<Record<string, string | null>> {
     aa: await p.dvar('r_aaSamples'), maxfps: await p.dvar('bo1_maxfps') };
 }
 
+// What the settings menu, open, shows of each key's row of its Controls screen: the row's keys, by the row's name.
+async function menuKeys(p: Player): Promise<Record<string, string>> {
+  const keys: Record<string, string> = {};
+  await p.page.click('#options .om-tab >> nth=1');
+  const tabs = p.page.locator('#options .om-side');
+  for (let i = 0; i < (await tabs.count()) - 1; i++) {
+    if (await tabs.nth(i).evaluate((b) => b.classList.contains('off'))) continue;
+    await tabs.nth(i).click();
+    await sleep(200);
+    Object.assign(keys, await p.page.evaluate(() => Object.fromEntries(
+      [...document.querySelectorAll<HTMLElement>('#options .om-stage .om-value[data-keys]')]
+        .map((v) => [v.dataset.row, v.dataset.keys]))));
+  }
+  return keys;
+}
+
+// A new player's keys, as the menu's rows have them: to aim, to switch the aim, for the knife, for the tactical
+// grenade, to switch weapons, to lean left and right, to change stance, to go prone, to crouch, to use, to chat, and
+// for the d-pad's slots up, left and right (the menu has no row for the one down).
+const keyRows = (keys: Record<string, string>): string[] => [keys.MENU_AIM_DOWN_THE_SIGHT_CAPS,
+  keys.MENU_TOGGLE_AIM_DOWN_THE_SIGHT_CAPS, keys.MENU_MELEE_ATTACK_CAPS, keys.MENU_THROW_SPECIAL_GRENADE_CAPS,
+  keys.MENU_SWITCH_WEAPON_CAPS, keys.MENU_LEAN_LEFT_CAPS, keys.MENU_LEAN_RIGHT_CAPS, keys.PLATFORM_CHANGE_STANCE_CAPS,
+  keys.MENU_TOGGLE_PRONE_CAPS, keys.MENU_TOGGLE_CROUCH_CAPS, keys.MENU_USE_CAPS, keys.MENU_CHAT_CAPS,
+  keys.PLATFORM_USE_EQUIPMENT_CAPS, keys.MENU_ACTION_INVENTORY_CAPS, keys.MENU_GROUND_SUPPORT_CAPS];
+
 // the game's menu and lobby sounds the page started while it did something
 async function heardWhile(p: Player, does: () => Promise<void>): Promise<string[]> {
   p.soundsStarted.length = 0;
@@ -56,6 +86,8 @@ async function heardWhile(p: Player, does: () => Promise<void>): Promise<string[
   await sleep(500);
   return p.soundsStarted.slice();
 }
+
+test.use({ serverOptions: { env: { ZOMBIES_SENSIBLE_KEYBINDS: '1' } } });
 
 test('a player plays a map alone, twice, with the settings they changed', async ({ server, players }) => {
   const eve = await players.open('Eve', { args: '+set bo1_web_movieAtLoad 1', antiAliasing: true });
@@ -90,6 +122,13 @@ test('a player plays a map alone, twice, with the settings they changed', async 
     { timeout: 30_000 }).then((h) => h.jsonValue() as Promise<number>);
   expect(music, "the lobby's music's level").toBeCloseTo(0.3162 * 0.7943 * 0.631 * 0.25, 3);
   const menuBefore = await menuValues(eve);
+  // a new player's keys are the project's keys, which Black Ops on Plutonium gets too: the right mouse button aims
+  // while it is held, with no key to switch the aim; the mouse's fourth button uses the knife, as V does; F throws the
+  // tactical grenade, as 4 does; Q switches weapons, and 1 does not; E uses, and F does not, so no key leans; and
+  // Ctrl and C change stance, where the game has Ctrl go prone and C toggle crouch. The d-pad's slots up, left and
+  // right stay on the game's own keys, X, 5 and 6 (web/src/settings.ts: SENSIBLE_BINDS; launcher/first.go: t5Keys)
+  expect(keyRows(menuBefore), "a new player's keys, on a server with the project's keys").toEqual(
+    ['MOUSE2', '', 'V MOUSE4', '4 F', 'Q MWHEELDOWN', '', '', 'C CTRL', '', '', 'E', 'T', 'X', '5', '6']);
   await eve.page.click('.om-back');
 
   // Back to the lobby plays a button's sound under the mouse once more, not a click, and the large menu's closing;
@@ -331,4 +370,47 @@ test('a player plays a map alone, twice, with the settings they changed', async 
   expect([kept.aspect, kept.mode, Number(kept.wide)], "the game's picture").toEqual(['standard', mode, 0]);
   expect([kept.aa, eve.antiAliasing], "the second game's anti-aliasing").toEqual(['1', 'no anti-aliasing']);
   await eve.shot('kept');
+});
+
+// On a server whose host left the project's default keys off, a new player's keys are the game's own: the settings
+// menu shows them before her first game (web/src/settings.ts: GAME_BINDS), and the same once that game has written
+// her config (bo1-zombies/src/qcommon/common.cpp: com_zombiesDefaultControls). A press of the right mouse button
+// switches the aim, the knife is on V alone and the tactical grenade on 4, 1 and the wheel switch weapons, Q and E
+// lean, Ctrl goes prone, C toggles crouch, F uses, and X, 5 and 6 are the d-pad's slots up, left and right.
+test.describe("a server without the project's default keys", () => {
+  test.use({ serverOptions: {} });
+
+  test("a new player's keys are the game's own", async ({ players }) => {
+    const eve = await players.open('Eve');
+    eve.background(() => loadingMovie(eve, 'room'));
+    eve.background(() => outro(eve, true));
+    await eve.getTheMap('#playalone');
+    const shown = async () => {
+      await eve.page.click('#settings');
+      await eve.page.waitForSelector('#options:not(.hidden) .om-side', { timeout: 30_000 });
+      const keys = await menuKeys(eve);
+      await eve.page.click('.om-back');
+      return keys;
+    };
+    const before = await shown();
+    expect(keyRows(before), "a new player's keys, on a server without the project's default keys").toEqual(
+      ['', 'MOUSE2', 'V', '4', '1 MWHEELDOWN', 'Q', 'E', '', 'CTRL', 'C', 'F', 'T', 'X', '5', '6']);
+    await eve.page.click('#playalone');
+    await eve.spawned();
+    // the engine writes the player's config in the frame after a setting changes (Com_WriteConfiguration)
+    await eve.command('sensitivity 6');
+    await sleep(2000);
+    const over = eve.next(/^lobby: the game ended \(over\): /, 120_000);
+    await eve.command('loadgame_continue');
+    expect(await over, 'game over ended the game').toBeTruthy();
+    await expect.poll(() => eve.page.evaluate(() => {
+      const play = document.getElementById('playalone')!;
+      return [play.textContent, play.getAttribute('aria-disabled') !== 'true'];
+    }), { message: 'the page is back in the lobby', timeout: 60_000 }).toEqual(['Play', true]);
+    await eve.page.waitForSelector('#notice.hidden', { state: 'attached', timeout: 30_000 });
+    const after = await shown();
+    expect(Object.keys(before).filter((row) => after[row] !== before[row])
+      .map((row) => `${row} ${before[row]}, then ${after[row]}`),
+    "the keys the menu showed from the game's defaults, then from the config the game wrote").toEqual([]);
+  });
 });

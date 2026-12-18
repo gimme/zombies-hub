@@ -197,6 +197,11 @@ type Play struct {
 	Downloads bool     `json:"downloads,omitempty"`
 	Plutonium int      `json:"plutonium,omitempty"`
 	Zones     []string `json:"zones,omitempty"`
+	// SensibleKeybinds is set when the server's host has a new player's games start with the project's own default
+	// keys, in the place of some of each game's (the server's -sensible-keybinds). The launcher then gives a game its
+	// first keys, where the PC has none of the game's yet (launcher/first.go). A server from before this field, and
+	// one whose host left it off, sends none: each game then starts with its own default keys.
+	SensibleKeybinds bool `json:"sensibleKeybinds,omitempty"`
 	// Press is the player's last press of a button of their page, which the launcher has yet to take (Press).
 	Press *Press `json:"press,omitempty"`
 	// Page is set while a page of the player's is open. The launcher keeps its call open meanwhile, for the presses

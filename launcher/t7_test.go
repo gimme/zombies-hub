@@ -288,6 +288,34 @@ func TestBoiiiRoom(t *testing.T) {
 	}
 }
 
+// A game folder that has no keys of Black Ops III's yet gets the project's default keys before the game starts, where
+// the server's host has them on: the key to aim held, the mouse's fourth button for the knife, Q to switch weapons,
+// the special weapon on X and on the mouse's fifth button, E to use, F for the tactical grenade, and Ctrl to change
+// stance. The game takes them over its own default keys. The player's own keys stay as they are, and where the host
+// has the keys off, the launcher writes none.
+func TestBoiiiFirstKeys(t *testing.T) {
+	tl := newT7Launcher(t, "")
+	dir := t7Copy(t, filepath.Join(t.TempDir(), "Black Ops III"))
+	file := filepath.Join(dir, "boiii_players", "bindings_0.cfg")
+	if _, err := tl.startBoiii(dir, "Ann", false); err != nil || !missing(file) || strings.Contains(tl.out.String(), "keys") {
+		t.Fatalf("a game of a server without the keys: %v, its keys there %v\n%s", err, !missing(file), tl.out)
+	}
+	if _, err := tl.startBoiii(dir, "Ann", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, file); got != "bind MOUSE2 \"+speed_throw\"\nbind MOUSE4 \"+melee\"\nbind MOUSE5 \"+weaphero\"\n"+
+		"bind Q \"+weapnext_inventory\"\nbind X \"+weaphero\"\nbind E \"+activate\"\nbind F \"+smoke\"\n"+
+		"bind CTRL \"+stance\"\n" || !strings.Contains(tl.out.String(), "Black Ops III has no keys in this game folder yet") {
+		t.Errorf("the game's first keys: %q\n%s", got, tl.out)
+	}
+	write(t, file, "the player's")
+	tl.out.Reset()
+	if _, err := tl.startBoiii(dir, "Ann", true); err != nil || read(t, file) != "the player's" ||
+		strings.Contains(tl.out.String(), "keys") {
+		t.Errorf("a game whose folder has keys: %v, the keys %q\n%s", err, read(t, file), tl.out)
+	}
+}
+
 // A line typed before a game on BOIII runs its menu is lost, so the launcher types it only once the game has answered
 // for a moment. A game that is still at its menu a while after the line has not joined: the line is typed again, a
 // few times in all.
@@ -295,7 +323,7 @@ func TestBoiiiTypesWhenTheGameTakesIt(t *testing.T) {
 	tl := newT7Launcher(t, "")
 	tl.at.Store("") // the game is starting, and answers nothing
 	tl.retype = 60 * time.Millisecond
-	g, err := tl.startBoiii(t7Copy(t, filepath.Join(t.TempDir(), "Black Ops III")), "Ann")
+	g, err := tl.startBoiii(t7Copy(t, filepath.Join(t.TempDir(), "Black Ops III")), "Ann", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1133,7 +1161,7 @@ func TestUninstallWithBlackOpsIII(t *testing.T) {
 func TestBoiiiLeaves(t *testing.T) {
 	tl := newT7Launcher(t, "")
 	tl.at.Store("") // the game answers nothing: a line for it waits
-	g, err := tl.startBoiii(t7Copy(t, filepath.Join(t.TempDir(), "Black Ops III")), "Ann")
+	g, err := tl.startBoiii(t7Copy(t, filepath.Join(t.TempDir(), "Black Ops III")), "Ann", false)
 	if err != nil {
 		t.Fatal(err)
 	}

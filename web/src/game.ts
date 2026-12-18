@@ -155,16 +155,20 @@ async function startEngine(what: Game): Promise<boolean> {
   // colour: black. On a dev server, the engine's own colour stays, which blinks orange and blue to show the gap
   // (bo1-zombies/web/src/d3d9_webgpu.cpp).
   const dev = !!server.dev;
+  // Where the server's host has the project's default keys on, the engine starts a new player with them, and its Set
+  // Default Controls puts them back (bo1-zombies/src/qcommon/common.cpp: com_zombiesSensibleControls). The page goes
+  // by the server as it was when the page loaded, as its settings menu does (settings.ts: defaultBinds).
+  const args = then.sensibleKeybinds ? ['+set', 'bo1_sensible_keybinds', '1'] : [];
   let begun;
   if ('session' in what) {
     if (!server.port) return fail('No server to join: this page must be served by one (docker/server.sh).');
     // The engine plays the loading movie of the room's map as it starts.
     begun = await player.join({ session: what.session, name: what.name, address: location.hostname + ':' + server.port,
-      map: (view && view.room && view.room.map) || '', dev });
+      map: (view && view.room && view.room.map) || '', args, dev });
   } else {
     // The game is the page's own. Like a room's game, it ends at game over instead of starting the map again, and it
     // kicks no one for standing idle (bo1-zombies/src/server_mp/sv_lobby_mp.cpp: bo1_lobby).
-    begun = await player.playAlone({ map: what.map, name: what.name, cheats: what.cheats, dev });
+    begun = await player.playAlone({ map: what.map, name: what.name, cheats: what.cheats, args, dev });
   }
   if (!begun.started) return begun.why ? fail(begun.why) : false;
   askBeforeLeaving();

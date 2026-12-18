@@ -478,6 +478,7 @@ func (h *web) launcherAnswer(play launcherapi.Play) launcherapi.Play {
 		play.Titles[of] = t
 	}
 	play.Downloads = play.Titles[t6].Downloads
+	play.SensibleKeybinds = h.sensible
 	if play.Game != nil {
 		play.Game.Port = h.publicPort
 	}

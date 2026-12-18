@@ -84,7 +84,7 @@ import { profileInit } from './profile';
 import { askInPage, asking } from './question';
 import { readyGets, roomInit } from './room';
 import { canvas, overlay, setStatus, showOverlay, showToast, statusEl } from './screen';
-import { reload } from './server';
+import { loadedServer, reload } from './server';
 import { hello } from './session';
 import { bo1Settings } from './settings';
 import { openHome, showKept } from './show';
@@ -189,6 +189,8 @@ const roomDoes: Record<string, () => unknown> = {
 function startPage(host: Host): void {
   checkSupport(host);
   makePlayer(host);
+  // the default keys of the server's host, for the settings menu, as the game gets them (game.ts)
+  loadedServer.then((server) => bo1Settings.sensibleKeybinds(!!server.sensibleKeybinds));
   loadFolder();
   atmosphereStart();
   if (!lobbyMode) startMapPage();

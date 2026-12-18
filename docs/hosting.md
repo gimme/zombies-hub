@@ -88,6 +88,7 @@ Settings are environment variables. `docker run --rm zombies-hub -h` lists all o
 | `ZOMBIES_MAX_PLAYERS` | `4` | Most players a room can take, up to 8. The maps were made for 4. A Black Ops II room of Grief can take 8 whatever this is: four in each team. |
 | `ZOMBIES_MAX_GAMES` | `4` | Games running at once. |
 | `ZOMBIES_DOWNLOAD_RATE` | empty | Send game files to players, at most this many bits per second in total (`40M`, `1G`) or `unlimited`. Empty sends none. |
+| `ZOMBIES_SENSIBLE_KEYBINDS` | `0`, and `1` in `compose.yaml` and Unraid's template | `1` starts a new player's games with the project's own default keys in place of some of each game's: see [Default keys](playing.md#default-keys). `0` leaves every game its own default keys. |
 | `ZOMBIES_SEND_DIR` | empty | A folder to send Black Ops III to players from, with the whole install as `t7` in it, where `/game/t7` has only what the server reads. Empty sends from `/game`. |
 | `ZOMBIES_PUBLIC_PORT` | `3075` | The UDP port players reach from outside. |
 | `ZOMBIES_LOAD_TIMEOUT` | `5m` | How long a game waits for its players to load. |

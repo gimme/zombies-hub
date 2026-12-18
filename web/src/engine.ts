@@ -83,8 +83,9 @@ export interface PlayerOptions {
 
 /** The player that createPlayer makes. player.js describes each member. */
 export interface Player {
-  join(game: { session: string; name: string; address: string; map: string; dev?: boolean }): Promise<Begun>;
-  playAlone(game: { map: string; name?: string; cheats?: boolean; dev?: boolean }): Promise<Begun>;
+  join(game: { session: string; name: string; address: string; map: string; args?: string[]; dev?: boolean }):
+  Promise<Begun>;
+  playAlone(game: { map: string; name?: string; cheats?: boolean; args?: string[]; dev?: boolean }): Promise<Begun>;
   stop(): boolean;
   prefetch(): void;
   readonly module: EngineModule;

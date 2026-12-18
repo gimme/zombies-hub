@@ -42,7 +42,10 @@ import (
 //	                        game. A page that was left open while the server was updated reloads instead of starting
 //	                        the game. "dev" is true on a dev run (-dev): the page then lets the engine blink what it
 //	                        leaves out of the picture instead of drawing it black. "downloads" is true when the
-//	                        server sends game files (-download-rate), which a map's button downloads. "launcher" is
+//	                        server sends game files (-download-rate), which a map's button downloads.
+//	                        "sensibleKeybinds" is true when a new player's games start with the project's own
+//	                        default keys (-sensible-keybinds): the page then starts the engine with them, and its
+//	                        settings menu shows them (web/src/settings.ts: defaultBinds). "launcher" is
 //	                        the address of the launcher's latest release on GitHub, for the page to link to. The
 //	                        launcher joins a Black Ops II room's game from the player's PC (launcher.go).
 //	                        "launcherMac" is the address there of the script that installs the launcher on a Mac,
@@ -113,7 +116,11 @@ type web struct {
 	pipelinesDir string
 	gameDir      string // t5's game files (main.go: titleDir)
 	dev          bool   // GET /server
-	lobby        *lobby // /lobby/...
+	// sensible is whether a new player's games start with the project's own default keys, in the place of some of
+	// each game's (-sensible-keybinds). The page learns it from GET /server, for the game in the browser, and a
+	// launcher from its answer, for the games that it starts (launcherapi.Play.SensibleKeybinds).
+	sensible bool
+	lobby    *lobby // /lobby/...
 	// downloads is whether a browser may download game files (/maps/<map>/pack). It is off unless -download-rate is
 	// set. pace limits all the downloads together to its rate.
 	downloads bool
@@ -345,13 +352,15 @@ func (h *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		hdr.Set("Content-Type", "application/json")
 		hdr.Set("Cache-Control", "no-store")
 		json.NewEncoder(w).Encode(struct {
-			Port        int    `json:"port"`
-			Web         string `json:"web"`
-			Dev         bool   `json:"dev,omitempty"`
-			Downloads   bool   `json:"downloads,omitempty"`
-			Launcher    string `json:"launcher"`
-			LauncherMac string `json:"launcherMac"`
-		}{h.publicPort, h.webVersion(), h.dev, h.downloads, launcherapi.LatestFile(launcherapi.Releases, launcherapi.Setup),
+			Port             int    `json:"port"`
+			Web              string `json:"web"`
+			Dev              bool   `json:"dev,omitempty"`
+			Downloads        bool   `json:"downloads,omitempty"`
+			SensibleKeybinds bool   `json:"sensibleKeybinds,omitempty"`
+			Launcher         string `json:"launcher"`
+			LauncherMac      string `json:"launcherMac"`
+		}{h.publicPort, h.webVersion(), h.dev, h.downloads, h.sensible,
+			launcherapi.LatestFile(launcherapi.Releases, launcherapi.Setup),
 			launcherapi.LatestFile(launcherapi.Releases, launcherapi.MacSetup)})
 	case p == "/certhash":
 		_, hash, err := h.certs.current()

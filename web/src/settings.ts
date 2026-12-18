@@ -76,7 +76,7 @@
 // changes a setting in the game, and when the game ends (bo1-zombies/web/src/web_main.cpp). The engine starts each
 // game with its own defaults (bo1-zombies/src/qcommon/common.cpp: Com_ExecStartupConfigs,
 // com_zombiesDefaultControls), and then runs the config. A setting that the config lacks is therefore at its
-// default, and this menu shows it so (DEFAULTS, DEFAULT_BINDS: what a fresh game writes, which the game tests
+// default, and this menu shows it so (DEFAULTS, defaultBinds: what a fresh game writes, which the game tests
 // check: e2e/game/engine/solo.spec.ts). A player's first game sets the recommended settings after the config, and
 // then runs the config again, so what the player set here before that game stays (Com_CheckSetRecommended).
 //
@@ -198,6 +198,11 @@ export interface Settings {
    * Module.bo1MaxFpsDefault).
    */
   readonly maxFpsDefault: string;
+  /**
+   * Says whether the server's host has the project's default keys on (GET /server: sensibleKeybinds). A fresh game
+   * then has them, as the engine does once the page starts it so (game.ts), and Set Default Controls puts them back.
+   */
+  sensibleKeybinds(on: boolean): void;
   /**
    * Returns a promise that is done once the saves made so far are done. A game starts after that
    * (web/public/player.js: start).
@@ -744,17 +749,43 @@ const MOBILE_LINES = 720;
 /** The command of each key, by the key's name as the config has it. */
 type Binds = Record<string, string>;
 
-// The keys that a fresh game has (bo1-zombies/src/qcommon/common.cpp: com_zombiesDefaultControls), as the engine
-// writes them.
-const DEFAULT_BINDS: Binds = {
-  W: '+forward', S: '+back', A: '+moveleft', D: '+moveright', Q: 'weapnext', E: '+activate', SHIFT: '+breath_sprint',
-  MOUSE1: '+attack', MOUSE2: '+speed_throw', V: '+melee', MOUSE4: '+melee', 1: '+actionslot 1', 2: '+actionslot 2',
-  3: '+actionslot 3', 4: '+actionslot 4', MWHEELUP: 'weapprev', MWHEELDOWN: 'weapnext', MOUSE3: '+frag', G: '+frag',
-  F: '+smoke', MOUSE5: '+smoke', R: '+reload', TAB: '+scores', T: 'chatmodepublic', ENTER: 'chatmodepublic',
-  Z: '+talk', SPACE: '+gostand', CTRL: '+stance', C: '+stance', PAUSE: 'pause', ESCAPE: 'togglemenu',
-  '~': 'toggleconsole', '`': 'toggleconsole', F12: 'screenshotJPEG', F10: 'acceptinvitation',
+// The game's own default keys (bo1-zombies/src/qcommon/common.cpp: com_zombiesDefaultControls), as the engine writes
+// them. F9, which the game leaves free, is the key of the engine's own frame rate counter.
+const GAME_BINDS: Binds = {
+  W: '+forward', S: '+back', A: '+moveleft', D: '+moveright', Q: '+leanleft', E: '+leanright',
+  SHIFT: '+breath_sprint', MOUSE1: '+attack', MOUSE2: '+toggleads_throw', V: '+melee', X: '+actionslot 1',
+  5: '+actionslot 3', 7: '+actionslot 2', 6: '+actionslot 4', 1: 'weapnext', MWHEELUP: 'weapprev',
+  MWHEELDOWN: 'weapnext', MOUSE3: '+frag', G: '+frag', 4: '+smoke', F: '+activate', R: '+reload', TAB: '+scores',
+  T: 'chatmodepublic', Z: '+talk', SPACE: '+gostand', CTRL: 'toggleprone', C: 'togglecrouch', PAUSE: 'pause',
+  ESCAPE: 'togglemenu', '~': 'toggleconsole', '`': 'toggleconsole', F12: 'screenshotJPEG', F10: 'acceptinvitation',
   F5: 'savegame_lastcommit', F9: 'toggle bo1_fpscounter',
 };
+// The keys that differ from the game's own where the server's host has the project's default keys on (the server's
+// ZOMBIES_SENSIBLE_KEYBINDS; the engine's com_zombiesSensibleControls, which the page turns on: game.ts). A key with
+// no command is free. They are the ones that the launcher gives a first game of Black Ops on Plutonium
+// (launcher/first.go: t5Keys), so the keys are the same in the browser and there, and as far as the games go, in Black
+// Ops II and III. The right mouse button aims for as long as it is held (MOUSE2), and no key switches the aim. The
+// mouse's fourth button is the knife's, as V is (MOUSE4). Q switches weapons, where the game has 1, which is free. E
+// uses, where the game has F, and F throws the tactical grenade, as the game's 4 does. So no key leans, where the
+// game has Q and E. Ctrl and C change stance, where the game has Ctrl go prone and C toggle crouch. The d-pad's four
+// slots stay on the game's own keys.
+const SENSIBLE_BINDS: Record<string, string | null> = {
+  MOUSE2: '+speed_throw', MOUSE4: '+melee', Q: 'weapnext', E: '+activate', F: '+smoke', CTRL: '+stance', C: '+stance',
+  1: null,
+};
+// Whether the server's host has the project's default keys on. The page says (Settings.sensibleKeybinds).
+let sensible = false;
+// Returns the keys that a fresh game has.
+function defaultBinds(): Binds {
+  const binds = { ...GAME_BINDS };
+  if (sensible) {
+    for (const [key, cmd] of Object.entries(SENSIBLE_BINDS)) {
+      if (cmd === null) delete binds[key];
+      else binds[key] = cmd;
+    }
+  }
+  return binds;
+}
 // What Set Default Controls puts back besides the keys (the dvars of com_zombiesDefaultControls).
 const CONTROL_DVARS = ['sensitivity', 'cl_freelook', 'ui_mousepitch', 'm_pitch', 'm_filter', 'cl_mouseaccel',
   'gpad_enabled', 'gpad_sticksconfig', 'gpad_buttonsconfig', 'input_invertpitch', 'input_viewsensitivity',
@@ -823,7 +854,7 @@ interface Config {
 }
 
 // The player's config. It is the defaults until the menu reads it (load).
-let config: Config = { lines: [], dvars: {}, binds: { ...DEFAULT_BINDS } };
+let config: Config = { lines: [], dvars: {}, binds: defaultBinds() };
 
 // Returns the words of a line, as the engine's command parser takes them. A word is in quotes, or goes up to a
 // space.
@@ -857,7 +888,7 @@ function parse(textOfConfig: string | null): Config {
   const lines = textOfConfig ? textOfConfig.split(/\r?\n/) : [];
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
   const dvars: Record<string, string> = {};
-  let binds: Binds = { ...DEFAULT_BINDS };
+  let binds: Binds = defaultBinds();
   for (const line of lines) {
     const w = words(line);
     const cmd = (w[0] || '').toLowerCase();
@@ -1054,7 +1085,7 @@ function reset(screen: ScreenName): Promise<boolean> {
     return save(dvars, null);
   }
   for (const d of CONTROL_DVARS) dvars[d] = DEFAULTS[d];
-  return save(dvars, { ...DEFAULT_BINDS });
+  return save(dvars, defaultBinds());
 }
 
 // ---- The game's sounds ----
@@ -2067,6 +2098,11 @@ export const bo1Settings: Settings = {
   gamepadsChanged: () => padCheck(),
   refreshHz: () => refreshHz,
   maxFpsDefault: DEFAULTS.bo1_maxfps,
+  sensibleKeybinds: (on) => {
+    sensible = on;
+    // the config as the menu has it, read again: its keys are the defaults where it has no line of keys
+    config = parse(config.lines.length ? config.lines.join('\n') + '\n' : null);
+  },
   saved: () => saving,
   backBuffer: async () => {
     await load();

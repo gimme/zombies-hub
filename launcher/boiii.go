@@ -38,6 +38,32 @@ import (
 // launcher gives the game a port of its own for that (net_port). It types the line once the game has answered for a
 // moment, and again when the game is still at its menu a while later: the room's game may not have been up.
 
+// A game on BOIII keeps its keys in the game's folder too (boiii_players/bindings_0.cfg), and takes the game's own
+// default keys where the folder has none. Where the server's host has the project's default keys on
+// (launcherapi.Play.SensibleKeybinds), the launcher writes the first such file before it starts the game, as it does
+// for the games on Plutonium (first.go), with the keys alone (t7Keys). The game takes the file's lines over its
+// default keys, and writes the file anew with every key, as Black Ops II does: started once with those lines alone,
+// it had written its own default keys with those eight changed before its menu ran (BOIII, December 2026). A file
+// that is there stays as it is: it is the player's own.
+//
+// The game's own default keys are not those of the two games before it. A press of the right mouse button switches
+// the aim, the knife is on V, and Ctrl goes prone, as there. But E throws the tactical grenade, F uses, X and the
+// wheel switch weapons, Q is the special weapon, and 1 to 4 are the d-pad's slots. No key leans.
+
+// t7File is the file of a game's keys on BOIII, by its path in the game's folder.
+const t7File = "boiii_players/bindings_0.cfg"
+
+// t7Keys are the lines of Black Ops III's first file of keys, for the project's keys, which are the same in every game
+// as far as the games go (first.go). The right mouse button aims for as long as it is held. The mouse's fourth button
+// is the knife's, as V stays. Q switches weapons, and the special weapon, which was on Q and which this game alone
+// has, is on X, which switched weapons, and on the mouse's fifth button. E uses, and F throws the tactical grenade,
+// the two changing places. Ctrl changes stance, as C does: a tap crouches, or slides when the player sprints, and a
+// hold goes prone, where a press of Ctrl went prone. The d-pad's four slots stay on the game's own keys, 1 to 4, as
+// they do in the other two games on theirs.
+const t7Keys = `bind MOUSE2 "+speed_throw"` + "\n" + `bind MOUSE4 "+melee"` + "\n" + `bind MOUSE5 "+weaphero"` + "\n" +
+	`bind Q "+weapnext_inventory"` + "\n" + `bind X "+weaphero"` + "\n" + `bind E "+activate"` + "\n" +
+	`bind F "+smoke"` + "\n" + `bind CTRL "+stance"` + "\n"
+
 // boiiiMenu is the map that a game on BOIII says it is on while it is at its menu.
 const boiiiMenu = "core_frontend"
 
@@ -168,8 +194,9 @@ func askUDP(port int, packet []byte, wait time.Duration) ([]byte, error) {
 
 // startBoiii starts the player's Black Ops III on the game files in dir, at its menu, to play under name. It returns
 // the game, which joins a room's game when a line is typed into its console (boiiiGame.join). On a Mac it gets the
-// Mac ready for the start first, and gives BOIII what it needs there (boiii_mac.go).
-func (la *launcher) startBoiii(dir, name string) (game, error) {
+// Mac ready for the start first, and gives BOIII what it needs there (boiii_mac.go). With keys, the server's host has
+// the project's default keys on, and a game folder that has no keys yet gets them first (t7Keys).
+func (la *launcher) startBoiii(dir, name string, keys bool) (game, error) {
 	dir = strings.TrimRight(dir, `\/`)
 	exe := filepath.Join(la.boiii, boiii.Exe)
 	if strings.ContainsAny(exe+dir, "\"\r\n") || dir == "" {
@@ -182,6 +209,16 @@ func (la *launcher) startBoiii(dir, name string) (game, error) {
 	}
 	if err := setBoiiiName(dir, as); err != nil {
 		la.say("The game plays under the name it has: its settings couldn't be written (%v).", err)
+	}
+	if file := filepath.Join(dir, filepath.FromSlash(t7File)); keys && missing(file) {
+		if err := writeFile(file, []byte(t7Keys)); err != nil {
+			la.say("The game starts with its own keys: its first ones couldn't be written (%v).", err)
+		} else {
+			la.say("Black Ops III has no keys in this game folder yet. It starts with the server's: the right mouse " +
+				"button held aims, the mouse's fourth button is the knife's as well as V, Q switches weapons, the " +
+				"special weapon is on X and on the mouse's fifth button, E uses, F throws the tactical grenade, and " +
+				"Ctrl changes stance, as C does. The game's options change them.")
+		}
 	}
 	port, err := freeUDPPort()
 	if err != nil {

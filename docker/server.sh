@@ -45,6 +45,9 @@
 # ZOMBIES_MAX_PLAYERS    Passed through when set. The most players a room's host may set it to take, 1 to 8 (default 4).
 # ZOMBIES_DOWNLOAD_RATE  The most bits a second of game files that the server sends to browsers and to players'
 #                        launchers (40M), unlimited (the default), or off.
+# ZOMBIES_SENSIBLE_KEYBINDS
+#                        1 (the default here, as in compose.yaml) starts a new player's games with the project's own
+#                        default keys; 0 leaves every game its own.
 # WINEDEBUG              Passed through when set. For example, WINEDEBUG=+loaddll shows which DLLs load (native or
 #                        builtin), and WINEDEBUG=+msgbox shows the text of a message box that a game is stuck on.
 #                        There is no display to show a message box. A game opens none, but a DLL might.
@@ -104,6 +107,7 @@ tty=-i; [ -t 0 ] && [ -t 1 ] && tty=-it
 # shellcheck disable=SC2086
 docker run --rm $tty --name "$name" $net --cap-add NET_ADMIN \
     -e ZOMBIES_DEV=1 -e ZOMBIES_DOWNLOAD_RATE="${ZOMBIES_DOWNLOAD_RATE:-unlimited}" \
+    -e ZOMBIES_SENSIBLE_KEYBINDS="${ZOMBIES_SENSIBLE_KEYBINDS:-1}" \
     ${WINEDEBUG:+-e WINEDEBUG="$WINEDEBUG"} \
     ${ZOMBIES_HANG_TIMEOUT:+-e ZOMBIES_HANG_TIMEOUT="$ZOMBIES_HANG_TIMEOUT"} \
     ${ZOMBIES_CHEATS:+-e ZOMBIES_CHEATS="$ZOMBIES_CHEATS"} \
