@@ -3,7 +3,8 @@
 // the game's menu, full screen and a window (playGame). Bob drops, twice, and takes his character back
 // (dropAndComeBack), then quits the game from its menu and leaves the room (leaveGame). The game keeps his character
 // until he leaves. Game over (the console's fast_restart, which the level's own game over comes to as well) ends the
-// game, and Ann's page is back in the room, showing how it went.
+// game, and Ann's page is back in the room, showing how it went, for her and for Bob: a game's report has the players
+// who left it too, as they left.
 import { expect, map, type Player, type PlayerState, test } from '../fixtures';
 import { inGame, kinoSpawnPoint, loadingMovie, onKino, outro } from '../play';
 
@@ -371,5 +372,5 @@ test("two players play a room's game to game over", async ({ server, players }) 
   // on Call of the Dead, once its outro has rolled (38 s)
   await ann.waitFor(/^lobby: the game ended \(over\): .*BO1_GAMEOVER$/, 90_000);
   if (map === 'zombie_coast') await ann.waitFor(/^test: the outro rolls$/, 1000);
-  await ann.waitFor(/^lobby: how the game went: round [0-9]+, 1 player$/, 30_000);
+  await ann.waitFor(/^lobby: how the game went: round [0-9]+, 2 players$/, 30_000);
 });
