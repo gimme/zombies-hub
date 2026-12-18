@@ -707,14 +707,15 @@ function showRoomVersus(v: View, room: Room, open: boolean): void {
 
 // What the room plays Black Ops on, in the Settings tab of a room of that game: the browser, or Plutonium on the
 // players' own PCs (server/t5pluto.go). The host picks it while the room has no game, as they pick the map: everyone has
-// to be ready again. The others see it, and the row says what it means for them (settingRow).
-const PLAYS_ON = [
-  { value: 0, label: 'Browser', desc: 'Everyone plays in their browser.' },
-  { value: 1, label: 'Plutonium', desc: 'Everyone plays Black Ops on their own PC. Up to 4 players, no mods.' },
+// to be ready again. The others see it, and the row says what it means for them (settingRow). Play local has the two
+// under the same names, for the player alone (solo.ts: showSoloOn).
+export const PLAYS_ON = [
+  { value: 0, label: 'Browser', desc: 'The game runs in the browser.' },
+  { value: 1, label: 'Plutonium', desc: 'The game runs on Plutonium.' },
 ];
 
 function showRoomPlaysOn(room: Room, open: boolean): void {
-  const options = { name: 'Plays on', options: room.canPlutonium ? PLAYS_ON : [] };
+  const options = { name: 'Platform', options: room.canPlutonium ? PLAYS_ON : [] };
   const box = settingRow($('playsonsetting'), $('playsontext'), room.host, options, (on) => ({ plutonium: !!on }));
   for (const b of box.querySelectorAll('button')) b.disabled = !open;
   const now = PLAYS_ON[room.plutonium ? 1 : 0];

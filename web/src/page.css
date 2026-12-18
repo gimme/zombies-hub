@@ -309,10 +309,11 @@ ul.rooms { gap: 12px; }
 /* In Play local the game is picked first, at the top of its card: the rest of the card is that game's
    (showSoloTitle). The maps under a game's words so have their own line over them. */
 #solotitles { padding-top: 0; border-top: none; }
-/* Black Ops II's card there has no picture and no maps: its words are as tall as they are, with what folds out */
-#solo[data-of=t6] .mapinfo .text, #solo[data-of=t7] .mapinfo .text { height: auto; }
-/* under Black Ops II's words (showSoloOwn): how to get to Plutonium's online servers, as steps that fold out under
-   their line, no wider than they read well; a Mac's first step has a line for Terminal */
+/* the card of a game of the player's own PC there, as Black Ops II's, has no picture and no maps: its words are as
+   tall as they are, with what folds out */
+#solo[data-pc] .mapinfo .text { height: auto; }
+/* under the words of a game on Plutonium (showSoloOwn): how to get to Plutonium's online servers, as steps that fold
+   out under their line, no wider than they read well; a Mac's first step has a line for Terminal */
 #soloown { flex: none; display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
 /* a line that folds out what is under it: a label's letters, with a mark that turns down as it opens */
 button.fold { align-self: flex-start; display: flex; align-items: center; gap: 8px; height: auto; padding: 0;
@@ -394,6 +395,10 @@ button.fold[aria-expanded=true] svg { transform: rotate(90deg); }
    play locally wraps downwards, its Play under its maps, which are picked first. */
 #inside .cols { flex-wrap: wrap-reverse; align-items: flex-end; }
 #solohead { font-size: 30px; }
+/* what Black Ops plays on there (showSoloOn), over the view's button: its name, and the two to pick from, each as
+   wide as its word; the two under the name where a panel is too narrow for them side by side */
+#soloonrow { flex-wrap: wrap; }
+#soloon button { width: auto; min-width: 72px; padding: 0 14px; }
 /* the button of Black Ops' options menu (settingsInit), under the main button of a view of Black Ops: a gear and the
    game's name, so that it is not taken for the room's own settings */
 .gamesettings { display: flex; align-items: center; justify-content: center; gap: 10px; }

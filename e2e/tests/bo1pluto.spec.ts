@@ -2,7 +2,8 @@
 // a room of a game on the players' own PCs has, and none of what is the browser's: no map to get, no mods, and no
 // options menu of the game in the browser. Its players join by hand, as a Black Ops II room's do (bo2.spec.ts), and
 // its game counts on the leaderboards of Black Ops, with nothing that says where it was played. Back in the browser,
-// the room is as it was.
+// the room is as it was. The lobby's Play local has the same choice, for a player alone: on Plutonium, its button
+// opens the launcher, as it does for Black Ops II, and the view has that game's way to Plutonium's online servers.
 import { createSocket, type Socket } from 'node:dgram';
 import { expect, joinRoom, makeRoom, test } from '../fixtures';
 
@@ -29,8 +30,11 @@ test('a room of Black Ops plays on Plutonium, where its host picks that', async 
   // in the browser, as a room starts
   const on = ann.locator('#playsonsetting').getByRole('radio');
   await expect(on).toHaveText(['Browser', 'Plutonium']);
+  await expect(ann.locator('#playsonsetting')).toContainText('Platform'); // the setting's name, as Play local has it
+  await expect(ann.getByRole('radiogroup', { name: 'Platform' })).toBeVisible();
   await expect(ann.locator('#playsonsetting button[aria-checked=true]')).toHaveText('Browser');
   await expect(bob.locator('#playsontext')).toHaveText('Browser');
+  await expect(bob.locator('#playsondesc')).toHaveText('The game runs in the browser.');
   await expect(bob.locator('#playsonsetting .seg')).toBeHidden();
   await expect(ann.locator('#sizesetting button')).toHaveCount(5); // 2 to 6
   await ann.locator('#tabmods').click();
@@ -49,7 +53,7 @@ test('a room of Black Ops plays on Plutonium, where its host picks that', async 
   await bob.locator('#tabmods').click();
   await on.filter({ hasText: 'Plutonium' }).click();
   await expect(bob.locator('#playsontext')).toHaveText('Plutonium');
-  await expect(bob.locator('#playsondesc')).toContainText('on their own PC');
+  await expect(bob.locator('#playsondesc')).toHaveText('The game runs on Plutonium.');
   for (const page of [ann, bob]) {
     await expect(page.locator('#roomsettings')).toBeHidden(); // the options menu of the game in the browser
     await expect(page.locator('#modsline')).toBeHidden();
@@ -110,6 +114,130 @@ test('a room of Black Ops plays on Plutonium, where its host picks that', async 
   await ann.locator('#titlepick').getByRole('radio', { name: 'Black Ops II', exact: true }).click();
   await expect(ann.locator('#maptitle')).toHaveText('TranZit');
   await expect(ann.locator('#playsonsetting')).toBeHidden();
+});
+
+test('Play local starts Black Ops on Plutonium, where the player picks that over the browser', async ({ server, player }) => {
+  const ann = await player('Ann');
+  await ann.locator('#soloopen').click();
+  // in the browser, as the view starts: a map to pick, and in the panel, over its button, what Black Ops plays on
+  expect(await ann.locator('#solo aside > *').evaluateAll((all) => all.slice(0, 3).map((e) => e.id)))
+    .toEqual(['solohead', 'soloonrow', 'playalone']);
+  await expect(ann.locator('#soloonrow .label')).toHaveText('Platform');
+  const on = ann.getByRole('radiogroup', { name: 'Platform' }).getByRole('radio');
+  await expect(on).toHaveText(['Browser', 'Plutonium']);
+  await expect(ann.locator('#soloon button[aria-checked=true]')).toHaveText('Browser');
+  await expect(ann.locator('#solokicker')).toHaveText('Map');
+  await expect(ann.locator('#solomaps').getByRole('radio', { name: 'Kino der Toten', exact: true }))
+    .toHaveAttribute('aria-checked', 'true');
+  await expect(ann.locator('#playalone')).toHaveText('Play');
+  await expect(ann.locator('#solo #settings')).toBeVisible();
+  await expect(ann.locator('#pcinstall')).toBeHidden();
+  // each option has room for its name
+  for (const b of await on.all()) {
+    expect(await b.evaluate((x) => x.scrollWidth <= x.clientWidth), `${await b.textContent()} fits its button`).toBe(true);
+  }
+
+  // on Plutonium: the game on this PC, as Black Ops II is there, with no map to pick, and nothing of the browser's
+  await on.filter({ hasText: 'Plutonium' }).click();
+  await expect(ann.locator('#soloon button[aria-checked=true]')).toHaveText('Plutonium');
+  await expect(ann.locator('#solotitles button[aria-checked=true]')).toHaveText('Black Ops');
+  await expect(ann.locator('#solokicker')).toHaveText('Game');
+  await expect(ann.locator('#solotitle')).toHaveText('Black Ops');
+  await expect(ann.locator('#solodesc')).toHaveText(
+    'Launches the game on this PC through Plutonium, in LAN mode. Offline, and no account needed.');
+  await expect(ann.locator('#soloimg')).toBeHidden();
+  await expect(ann.locator('#solomaps')).toBeHidden();
+  await expect(ann.locator('#settings')).toBeHidden(); // the options menu of the game in the browser
+  await expect(ann.locator('#pcget')).toHaveText('First time? Install Zombies Launcher.');
+  await expect(ann.locator('#playalone')).toHaveText('Connect');
+  // the way to Plutonium's online servers, folded under the game's words as under Black Ops II's, with this game's
+  // name in the step that is at it
+  const own = ann.locator('#soloown');
+  await expect(own.getByRole('list')).toBeHidden();
+  await own.getByRole('button', { name: "For Plutonium's online servers" }).click();
+  await expect(own.getByRole('listitem')).toHaveText([
+    "Download and run Plutonium's own launcher.",
+    'Sign in with a free Plutonium account.',
+    'At Black Ops, press Setup, choose your game folder, then press Play.',
+  ]);
+
+  // Her launcher, at Black Ops, with the game on this PC: the button launches it. A press goes to the launcher that
+  // runs, through the server, and asks for a game of Black Ops alone.
+  await expect(ann.locator('#playbat')).toHaveText(/ [0-9a-f]{16}$/);
+  const key = ((await ann.locator('#playbat').textContent()) || '').split(' ').pop();
+  const headers = { Authorization: 'Key ' + key, 'Zombies-Launcher-Version': '10' };
+  const at = (more = '') => fetch(server.url + '/launcher/play?of=t5&ready=1&has=' +
+    encodeURIComponent('zone/Common/zombie_theater.ff') + more, { headers });
+  expect((await at()).status).toBe(200);
+  await expect(ann.locator('#playalone')).toHaveText('Launch game');
+  await expect(ann.locator('#playalone')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(ann.locator('#pcinstall')).toBeHidden();
+  const pressed = ann.waitForResponse('**/lobby/press');
+  await ann.locator('#playalone').click();
+  expect(await (await pressed).json()).toEqual({});
+  const play = await (await at()).json();
+  expect(play.press).toEqual({ id: expect.any(String), solo: true, of: 't5' });
+  expect(play.room).toBeUndefined();
+  expect((await at('&game=1&took=' + play.press.id)).status).toBe(200);
+  await expect(ann.locator('#playalone')).toHaveText('Game running');
+  expect((await at()).status).toBe(200); // the game is closed
+  await expect(ann.locator('#playalone')).toHaveText('Launch game');
+
+  // the browser keeps the pick, and what the launcher said of the game on this PC
+  expect((await fetch(server.url + '/launcher/stopped', { method: 'POST', headers })).status).toBe(200);
+  await ann.reload();
+  await expect(ann.locator('#soloon button[aria-checked=true]')).toHaveText('Plutonium');
+  await expect(ann.locator('#solotitle')).toHaveText('Black Ops');
+  await expect(ann.locator('#playalone')).toHaveText('Launch game');
+  // another game has nothing to pick, and its own name in the steps, which she opens again in the page that loaded;
+  // Black Ops is on Plutonium still when she comes back to it, with its own name in them
+  const titles = ann.locator('#solotitles');
+  await titles.getByRole('radio', { name: 'Black Ops II', exact: true }).click();
+  await expect(ann.locator('#solotitle')).toHaveText('Black Ops II');
+  await expect(ann.locator('#soloonrow')).toBeHidden();
+  await own.getByRole('button', { name: "For Plutonium's online servers" }).click();
+  await expect(own.getByRole('listitem').last())
+    .toHaveText('At Black Ops II, press Setup, choose your game folder, then press Play.');
+  await titles.getByRole('radio', { name: 'Black Ops', exact: true }).click();
+  await expect(ann.locator('#soloon button[aria-checked=true]')).toHaveText('Plutonium');
+  await expect(ann.locator('#playalone')).toHaveText('Launch game');
+  await expect(own.getByRole('listitem')).toHaveCount(3);
+  await expect(own.getByRole('listitem').last())
+    .toHaveText('At Black Ops, press Setup, choose your game folder, then press Play.');
+
+  // a page that can't reach its server still offers it, as it does Black Ops II: the launcher then plays from what
+  // the PC has
+  await ann.route('**/lobby/**', (route) => route.abort());
+  await ann.reload();
+  await expect(ann.locator('#rooms')).toContainText('No connection to the server.', { timeout: 20000 });
+  await expect(ann.locator('#soloon button[aria-checked=true]')).toHaveText('Plutonium');
+  await expect(ann.locator('#solotitle')).toHaveText('Black Ops');
+  await expect(ann.locator('#playalone')).toHaveText('Launch game');
+  // back in the browser, the view is the map's again
+  await on.filter({ hasText: 'Browser' }).click();
+  await expect(own).toBeHidden();
+  await expect(ann.locator('#solokicker')).toHaveText('Map');
+  await expect(ann.locator('#solotitle')).toHaveText('Kino der Toten');
+  await expect(ann.locator('#solomaps')).toBeVisible();
+  await expect(ann.locator('#playalone')).not.toHaveText('Launch game');
+});
+
+test("Play local has Black Ops on Plutonium alone on a page that can't run the game", async ({ player }) => {
+  const ann = await player('Ann');
+  // a page that is not secure, as one over plain HTTP on a network is: the browser runs no game on it
+  await ann.context().addInitScript(() => { globalThis.standinLacks = 'secure'; });
+  await ann.reload();
+  // Go opens the view all the same, for the games of this PC: Black Ops among them, with nothing to pick
+  await expect(ann.locator('#soloopen')).toBeEnabled();
+  await ann.locator('#soloopen').click();
+  await expect(ann.locator('#solotitle')).toHaveText('Black Ops');
+  await expect(ann.locator('#solokicker')).toHaveText('Game');
+  await expect(ann.locator('#soloonrow')).toBeHidden();
+  await expect(ann.locator('#solomaps')).toBeHidden();
+  await expect(ann.locator('#playalone')).toHaveText('Connect');
+  await ann.locator('#solotitles').getByRole('radio', { name: 'Black Ops II', exact: true }).click();
+  await expect(ann.locator('#solotitle')).toHaveText('Black Ops II');
+  await expect(ann.locator('#playalone')).toHaveText('Connect');
 });
 
 test.describe('a server that sends game files', () => {

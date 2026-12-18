@@ -1,21 +1,24 @@
 // web/src/solo.ts - the page to play locally, which the lobby calls Play local: a game on no game of the server's.
 // Black Ops plays a map alone in this page. Black Ops II and Black Ops III start on the player's PC, at their own
 // menus, where the player picks a map and how to play it: so the view's name says neither "offline" nor "solo".
+// Black Ops starts there too, on Plutonium, where the player picks that over the browser (showSoloOn), as a room's
+// host does for a room. The view is then as it is for Black Ops II.
 //
 // It is one of the lobby's views, and shows what a room does: the map, and one button. For Black Ops, the button gets
 // the map until the store has it (files.ts: mapButton), and is Play from then on (game.ts: playAlone). The player's
 // pick of the map is kept in the browser's storage (maps.ts: soloMapName). The view has the button that opens Black
 // Ops' options menu too, under Play (main.ts: settingsInit).
 //
-// For Black Ops II and III, the view is a room's without the room. Its button opens the launcher
+// For a game of the player's own PC, the view is a room's without the room. Its button opens the launcher
 // (windows.ts: openLauncher), and says what the launcher does, as a room's button does (launcherSays). It is Connect
 // while the page knows nothing of the game on this PC: the launcher then gets what the PC lacks, and starts nothing.
 // From then on it is Launch game, where a room's is Ready: the launcher starts the game at its menu (launcher/main.go:
 // alone). What the launcher said of the PC is kept in the browser, so the button is Launch game on the player's next
 // visit too (onPC). A page that can't reach its server opens the launcher with no key, and the launcher then plays
 // from what the PC has. Where the server hosts more than one game, the view has a switch between them. It shows the
-// game that the player last picked, there or for a room, which the browser keeps (maps.ts: lastTitle). Under Black
-// Ops II the view also says how to get to Plutonium's online servers, with Plutonium's own launcher (showSoloOwn).
+// game that the player last picked, there or for a room, which the browser keeps (maps.ts: lastTitle). Under a game
+// on Plutonium the view also says how to get to Plutonium's online servers, with Plutonium's own launcher
+// (showSoloOwn).
 // Where the server sends a game a map at a time, as it does Black Ops III, the view has that game's maps: those that
 // the PC lacks, each of which a click downloads (showSoloMaps). No map is picked there: the game starts at its menu.
 //
@@ -32,7 +35,7 @@ import { showDesc, showMaps } from './mapgrid';
 import { cameTo, hasTitle, lastTitle, mapInfo, mapPicture, soloMapName, t5Maps } from './maps';
 import { showNotice } from './notice';
 import { params } from './params';
-import { inWords, noGame, placeInstall, showInstall, sayLinked, site, type Words } from './room';
+import { inWords, noGame, placeInstall, PLAYS_ON, showInstall, sayLinked, site, type Words } from './room';
 import { served } from './server';
 import { bo1Settings } from './settings';
 import { menuSound } from './sounds';
@@ -45,9 +48,10 @@ export let soloGets = '';
 
 /**
  * The game that the view's button opens the launcher for, on the player's own PC, by its title's id (main.ts), or ''
- * while the view shows Black Ops, which the page plays. soloConnects: the button has the launcher get the PC ready,
- * and launches nothing, as the page knows nothing yet of that game on this PC (showSoloPC). soloDownloads: the button
- * is Download, for a PC with no copy of the game, and has the launcher download it, and launch nothing.
+ * while the view shows Black Ops in the browser, which the page plays. soloConnects: the button has the launcher get
+ * the PC ready, and launches nothing, as the page knows nothing yet of that game on this PC (showSoloPC).
+ * soloDownloads: the button is Download, for a PC with no copy of the game, and has the launcher download it, and
+ * launch nothing.
  */
 export let soloLaunches = '';
 export let soloConnects = false;
@@ -59,6 +63,9 @@ export let soloDownloads = false;
  * storage keeps. It offers the game whether or not a launcher has run from this browser: the launcher is the PC's,
  * which another browser may have opened. The page keeps nothing before the server has said whether it offers the
  * launcher (served), which it says just after the page loads.
+ *
+ * Black Ops is such a game too, on Plutonium, beside the browser's: a server that hosts Black Ops can always host it
+ * there (server/main.go), and the launcher starts it as it does Black Ops II.
  */
 function offersPC(v: View, of: string): boolean {
   if (offline) return store.get('zombies-solo-' + of) === '1';
@@ -70,6 +77,18 @@ function offersPC(v: View, of: string): boolean {
 /** The names of the games, for a page that can't reach its server (View.titles is empty then). */
 const TITLES: Record<string, string> = { t5: 'Black Ops', t6: 'Black Ops II', t7: 'Black Ops III' };
 
+/** Whether a game plays on Plutonium on the player's own PC, and not on BOIII: Black Ops there, and Black Ops II. */
+const onPlutonium = (of: string): boolean => of === 't5' || of === 't6';
+
+/**
+ * What the player last picked to play Black Ops on here, which the browser's storage keeps: 'plutonium', or '' for
+ * the browser (showSoloOn).
+ */
+const soloOn = {
+  get: (): string => store.get('zombies-solo-on'),
+  set: (on: string): void => store.set('zombies-solo-on', on),
+};
+
 /** Draws the page to play locally from a view of the lobby. */
 export function showSolo(v: View): void {
   // the games that the page offers: Black Ops, which it plays itself, and those of the player's own PC
@@ -77,12 +96,19 @@ export function showSolo(v: View): void {
   $('soloentry').classList.toggle('hidden', !offered.length);
   // the game: the one the player last picked, here or for a room, where the page offers more than one
   const of = offered.includes(lastTitle.get()) ? lastTitle.get() : offered[0] || 't5';
+  // Black Ops plays in the browser, or on Plutonium on this PC where the page offers that too: as the player picked
+  // here, and on Plutonium in a browser that can't run the game, which has nothing to pick
+  const either = of === 't5' && offersPC(v, of);
+  const plutonium = either && (!canRun || soloOn.get() === 'plutonium');
   showSoloTitle(v, offered, of);
-  const pc = ownPC(of);
+  showSoloOn(either && canRun, plutonium);
+  const pc = ownPC(of) || plutonium;
   $('soloimg').classList.toggle('hidden', pc);
   $('solokicker').textContent = pc ? 'Game' : 'Map';
-  $('soloown').classList.toggle('hidden', of !== 't6');
-  $('solo').dataset.of = of; // a game of the player's own PC has a card as tall as its words (page.css)
+  $('soloown').classList.toggle('hidden', !pc || !onPlutonium(of));
+  $('solo').toggleAttribute('data-pc', pc); // a game of the player's own PC has a card as tall as its words (page.css)
+  // Go opens the view for a game that this computer can play: not for Black Ops in a browser that can't run it
+  $<HTMLButtonElement>('soloopen').disabled = !pc && !canRun;
   soloLaunches = pc ? of : '';
   soloConnects = false;
   if (pc) return showSoloPC(v, of);
@@ -109,7 +135,6 @@ export function showSolo(v: View): void {
   knowMap(picked);
   const m: MapButton = picked ? mapButton(picked, 'Play') : { label: 'Play', disabled: true };
   if (!canRun || started) m.disabled = true;
-  $<HTMLButtonElement>('soloopen').disabled = !canRun;
   soloGets = m.gets || '';
   setButton($('playalone'), m, true);
   showNote($('solonote'), picked, m, canRun && !started);
@@ -155,8 +180,36 @@ function showSoloTitle(v: View, offered: string[], of: string): void {
 }
 
 /**
- * Draws a game of the player's own PC in the page to play locally, Black Ops II or III: what it is, and its button,
- * which opens the launcher.
+ * Draws what Black Ops plays on, in the view's panel, over its button, which is that game's: the browser, or
+ * Plutonium on this PC, under the names that a room's setting has for them (room.ts: PLAYS_ON). The row shows for
+ * Black Ops, where the page offers both (showSolo), and the browser keeps the player's pick (soloOn). The buttons are
+ * made once, so that the picked one keeps the focus.
+ */
+function showSoloOn(shows: boolean, plutonium: boolean): void {
+  $('soloonrow').classList.toggle('hidden', !shows);
+  const seg = $('soloon');
+  if (!seg.childElementCount) {
+    for (const on of PLAYS_ON) {
+      const b = el('button', '', on.label);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.dataset.value = on.value ? 'plutonium' : '';
+      b.onclick = () => {
+        if (b.getAttribute('aria-checked') === 'true') return;
+        soloOn.set(b.dataset.value || '');
+        page.redraw();
+      };
+      seg.append(b);
+    }
+  }
+  for (const b of seg.querySelectorAll<HTMLElement>('button')) {
+    b.setAttribute('aria-checked', String(!!b.dataset.value === plutonium));
+  }
+}
+
+/**
+ * Draws a game of the player's own PC in the page to play locally, Black Ops II or III, or Black Ops on Plutonium:
+ * what it is, and its button, which opens the launcher.
  *
  * The button goes by what the page knows of the game on this PC (windows.ts: onPC). While it knows nothing, the
  * button is Connect, as a room's is: the launcher gets the PC ready for the game, and downloads nothing. Where it
@@ -169,9 +222,9 @@ function showSoloTitle(v: View, offered: string[], of: string): void {
  * can't reach its server hears nothing of the launcher: its button is Launch game, and says that the game starts for
  * a moment after the click.
  *
- * What installs the launcher shows here as in a room (room.ts: showInstall), and under Black Ops II, how to get to
- * Plutonium's online servers instead (showSoloOwn). A game that the server sends a map at a time has its maps under
- * it (showSoloMaps).
+ * What installs the launcher shows here as in a room (room.ts: showInstall), and under a game on Plutonium, how to
+ * get to Plutonium's online servers instead (showSoloOwn). A game that the server sends a map at a time has its maps
+ * under it (showSoloMaps).
  */
 function showSoloPC(v: View, of: string): void {
   const title = v.titles.find((t) => t.id === of);
@@ -181,7 +234,7 @@ function showSoloPC(v: View, of: string): void {
   if (desc.dataset.of !== of) {
     desc.dataset.of = of;
     desc.replaceChildren(`Launches the game on this ${onMac ? 'Mac' : 'PC'} through `, site(CLIENTS[of]),
-      of === 't6' ? ', in LAN mode. Offline, and no account needed.'
+      onPlutonium(of) ? ', in LAN mode. Offline, and no account needed.'
         // BOIII starts no game on a PC without Steam (launcher/boiii.go: errNoSteam). On a Mac the launcher
         // installs Steam itself, where the game runs (launcher/boiii_mac.go).
         : onMac ? '. No account needed.'
@@ -221,7 +274,7 @@ function showSoloPC(v: View, of: string): void {
   $('settings').classList.add('hidden'); // Black Ops' options
   placeInstall($('soloinstall'));
   showInstall(v, !offline, of);
-  if (of === 't6') showSoloOwn();
+  if (onPlutonium(of)) showSoloOwn((title && title.name) || TITLES[of]);
 }
 
 /**
@@ -291,8 +344,9 @@ function showSoloMaps(v: View, of: string, pc: OnPC | null, free: boolean): void
   }
 }
 
-// How to get to Plutonium's online servers, which the view says under Black Ops II (showSoloOwn). The launcher
-// starts the game in LAN mode, which needs no Plutonium account and reaches none of Plutonium's own servers
+// How to get to Plutonium's online servers, which the view says under a game on Plutonium, Black Ops there or Black
+// Ops II (showSoloOwn), with the game's name in the step that is at it in Plutonium's launcher. The launcher starts
+// the game in LAN mode, which needs no Plutonium account and reaches none of Plutonium's own servers
 // (launcher/launch.go): the game's words say so (showSoloT6), so that the two ways are not taken for one. Plutonium's
 // own launcher plays on those servers, with an account, on the same copy of Plutonium. A PC's steps are those of
 // Plutonium's install guide. A Mac's are plutonium-mac-aio's, which runs Plutonium there: its launch.sh, in the
@@ -304,17 +358,17 @@ function showSoloMaps(v: View, of: string, pc: OnPC | null, free: boolean): void
 interface Step { words: Words; line?: string }
 const ACCOUNT: [string, string] = ['free Plutonium account', 'https://forum.plutonium.pw/register'];
 const SIGN_IN: Step = { words: ['Sign in with a ', ACCOUNT, '.'] };
-const OWN_PC: Step[] = [
+const stepsPC = (game: string): Step[] => [
   { words: ['Download and run ', ["Plutonium's own launcher", 'https://plutonium.pw/docs/install/'], '.'] },
   SIGN_IN,
-  { words: ['At Black Ops II, press Setup, choose your ',
+  { words: [`At ${game}, press Setup, choose your `,
     { text: 'game folder', hint: "Zombies Launcher's tray menu shows the folder it uses." }, ', then press Play.'] },
 ];
-const OWN_MAC: Step[] = [
+const stepsMac = (game: string): Step[] => [
   { words: ["With Zombies Launcher installed, start Plutonium's own launcher from Terminal:"],
     line: '~/plutonium-mac-aio/launch.sh' },
   SIGN_IN,
-  { words: ['At Black Ops II, press Setup, enter your ',
+  { words: [`At ${game}, press Setup, enter your `,
     { text: 'game folder', hint: "Zombies Launcher's menu in the menu bar shows the folder it uses." },
     ', then press Play.'] },
 ];
@@ -322,21 +376,23 @@ const OWN_MAC: Step[] = [
 let ownShown = false; // whether the player opened the steps
 
 /**
- * Draws how to get to Plutonium's online servers, under Black Ops II's words (#soloown): a line that folds the steps
- * out and in, and the steps, which are a Mac's on a Mac, with the line for Terminal. They are made once, and not
- * again at each view: a link in them keeps the focus.
+ * Draws how to get to Plutonium's online servers, under the words of a game on Plutonium (#soloown), which the steps
+ * name (game): a line that folds the steps out and in, and the steps, which are a Mac's on a Mac, with the line for
+ * Terminal. They are made once for the game, and not again at each view: a link in them keeps the focus.
  */
-function showSoloOwn(): void {
+function showSoloOwn(game: string): void {
   const steps = $('soloownsteps');
   const fold = $('soloownopen');
   fold.setAttribute('aria-expanded', String(ownShown));
   steps.classList.toggle('hidden', !ownShown);
-  if (steps.childElementCount) return;
   fold.onclick = () => {
     ownShown = !ownShown;
-    showSoloOwn();
+    showSoloOwn(game);
   };
-  for (const step of onMac ? OWN_MAC : OWN_PC) {
+  if (steps.dataset.game === game) return;
+  steps.dataset.game = game;
+  steps.textContent = '';
+  for (const step of onMac ? stepsMac(game) : stepsPC(game)) {
     const li = el('li');
     li.append(...inWords(step.words));
     if (step.line) {

@@ -193,6 +193,9 @@ export const test = base.extend<{
 declare global {
   // eslint-disable-next-line no-var
   var standinMaps: Record<string, object> | undefined;
+  /** What the stand-in host says that the browser lacks to run the game on the page (host.js: support). */
+  // eslint-disable-next-line no-var
+  var standinLacks: string | undefined;
 }
 
 /**

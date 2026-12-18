@@ -264,7 +264,7 @@ test("Play local starts Black Ops II on the player's PC, and says what the launc
   await expect(ann.locator('#solo .mapcard > :first-child')).toHaveAttribute('id', 'solotitles');
   await expect(titles.getByRole('radio', { name: 'Black Ops', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(ann.locator('#solomaps')).toBeVisible();
-  await expect(ann.locator('#soloown')).toBeHidden(); // Plutonium is Black Ops II's
+  await expect(ann.locator('#soloown')).toBeHidden(); // Plutonium's, which the game in the browser is not on
   await titles.getByRole('radio', { name: 'Black Ops II', exact: true }).click();
   await expect(titles.getByRole('radio', { name: 'Black Ops II', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(ann.locator('#solotitle')).toHaveText('Black Ops II');

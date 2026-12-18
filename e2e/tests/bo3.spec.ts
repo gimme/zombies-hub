@@ -125,7 +125,7 @@ test("Play local has Black Ops III's maps: none is picked, and a click downloads
   await expect(ann.locator('#solotitle')).toHaveText('Black Ops III');
   await expect(ann.locator('#solodesc')).toHaveText(
     "Launches the game on this PC through BOIII. Steam must be installed, but doesn't need to be running. No account needed.");
-  await expect(ann.locator('#soloown')).toBeHidden(); // Plutonium's online servers are Black Ops II's
+  await expect(ann.locator('#soloown')).toBeHidden(); // Plutonium's online servers are for the games on Plutonium
   // The page knows nothing of the game on this PC: its button connects the launcher, as a room's does. The game's
   // maps are tiles, of which none is picked and none says anything, but for a map that the server lacks.
   const maps = ann.locator('#solomaps');

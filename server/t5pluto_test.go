@@ -136,6 +136,31 @@ func TestT5RoomPicksPlutonium(t *testing.T) {
 	}
 }
 
+// The lobby's Play local starts Black Ops on Plutonium for a player in no room. A launcher of such a player's, at
+// Black Ops, is told of the game as one in a room is, the view has what it says of the PC, and the server takes the
+// page's press of Launch game for it.
+func TestT5PlutoniumOutsideARoom(t *testing.T) {
+	l, _ := t5PlutoLobby(t)
+	h := &web{lobby: l, certs: &certificates{}, publicPort: 4000}
+	ann := l.hello("", "Ann")
+	const theater = "zone/Common/zombie_theater.ff"
+	rsp, body := asLauncher(h, http.MethodGet, "/launcher/play?of=t5&ready=1&game=1&has="+theater, ann.Key, "",
+		launcherapi.VersionHeader, strconv.FormatInt(launcherapi.MinVersionOf(t5), 10))
+	var play launcherapi.Play
+	json.Unmarshal([]byte(body), &play)
+	if rsp.StatusCode != http.StatusOK || play.Room != "" || play.Game != nil ||
+		!slices.Contains(play.Titles[t5].Zones, theater) {
+		t.Errorf("a launcher at Black Ops, of a player in no room: %s, %+v", rsp.Status, play)
+	}
+	if you := l.viewOf(ann.Token).You; you.LauncherOf != t5 || !you.LauncherReady || !you.LauncherGame ||
+		!slices.Contains(you.LauncherMaps, "zombie_theater") {
+		t.Errorf("the view of a player whose launcher is at Black Ops: %+v", you)
+	}
+	if err := do(l, ann.Token, "press", "solo", "true", "title", t5); err != "" {
+		t.Errorf("a press of Launch game for Black Ops: %q", err)
+	}
+}
+
 // A room with more players than Plutonium takes stays in the browser, and one that picked Plutonium does not go back to
 // Black Ops from another game with them.
 func TestT5PlutoniumTakesFourPlayers(t *testing.T) {

@@ -159,9 +159,9 @@
                   <div class="label" id="solokicker">Map</div>
                   <div class="about">
                     <h1 class="display" id="solotitle"></h1><p id="solodesc"></p>
-                    <!-- for Black Ops II: how to get to Plutonium's online servers, which Launch game does not,
-                         with Plutonium's own launcher. The steps fold out under its line (src/solo.ts:
-                         showSoloOwn) -->
+                    <!-- for a game on Plutonium, Black Ops II or Black Ops there: how to get to Plutonium's online
+                         servers, which Launch game does not, with Plutonium's own launcher. The steps fold out
+                         under its line (src/solo.ts: showSoloOwn) -->
                     <div id="soloown" class="hidden">
                       <button type="button" class="fold" id="soloownopen" aria-expanded="false"
                         aria-controls="soloownsteps">
@@ -183,6 +183,12 @@
           </div>
           <aside class="panel side">
             <h2 class="display" id="solohead">Play local</h2>
+            <!-- what Black Ops plays on here, the browser or Plutonium on this PC, over the button, which is then
+                 that game's (src/solo.ts: showSoloOn) -->
+            <div class="between hidden" id="soloonrow">
+              <span class="label" id="soloonlabel">Platform</span>
+              <div class="seg" id="soloon" role="radiogroup" aria-labelledby="soloonlabel"></div>
+            </div>
             <button type="button" class="primary big" id="playalone" aria-disabled="true">Play</button>
             <p id="solonote" class="files hidden"></p>
             <!-- where to install the launcher, for a game that the player's PC plays: the room's, which moves here
@@ -243,7 +249,7 @@
                 </div>
                 <!-- what a room of Black Ops plays on (src/room.ts: showRoomPlaysOn) -->
                 <div class="setting hidden" id="playsonsetting">
-                  <span>Plays on<span class="desc" id="playsondesc"></span></span>
+                  <span>Platform<span class="desc" id="playsondesc"></span></span>
                   <span class="badge off hidden" id="playsontext"></span>
                 </div>
                 <div class="setting" id="sizesetting">

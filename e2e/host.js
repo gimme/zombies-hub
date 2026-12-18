@@ -26,8 +26,11 @@ export const LOCK = 'zombies-game';
 
 export const plain = (text) => String(text || '').replace(/\^\d/g, '').trim();
 
+// What the browser lacks to run the game on the page: nothing, unless globalThis.standinLacks, which a test sets before
+// the page loads, names it ('secure' for a page that is not secure, as one over plain HTTP on a network is).
 export function support() {
-  return { ok: true, alone: true, lacks: '', why: '' };
+  const lacks = globalThis.standinLacks || '';
+  return { ok: !lacks, alone: !lacks, lacks, why: '' };
 }
 
 const OOB = '\xff\xff\xff\xff';
