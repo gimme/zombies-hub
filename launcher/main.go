@@ -163,8 +163,10 @@ type launcher struct {
 	// BOIII's updater (boiii.go). steam reports whether the PC has Steam, which BOIII asks for, and probe asks a game
 	// on BOIII for the map it is on (probeBoiii), where a test has another. settle and retype are how long such a
 	// game is given before a line is typed into its console, and before it is typed again (boiiiGame); 0 for the
-	// defaults.
+	// defaults. boiiiData is the folder that BOIII keeps its data in, which it makes itself (%LOCALAPPDATA%\boiii):
+	// the launcher only shows it to the player (menu.go).
 	boiii, boiiiManifest string
+	boiiiData            string
 	steam                func() bool
 	probe                func(port int) (mapName string, ok bool)
 	settle, retype       time.Duration
@@ -220,11 +222,13 @@ type launcher struct {
 	turn func()
 	// stays marks a launcher that stays in the tray once its link has run, for its player's next game (serve). tray
 	// shows the launcher's icon there, with the server's host. The icon's menu has what menu returns as the player
-	// opens it: it opens the server's page, shows and changes the game files that the launcher uses (menu.go), and
-	// quits. quit ends the program.
-	stays bool
-	tray  func(host string, menu func() []menuItem) (stop func())
-	quit  func()
+	// opens it: it opens the server's page, shows and changes the game files that the launcher uses, opens the
+	// launcher's folder, Plutonium's and BOIII's (menu.go), and quits. browse shows the player a folder, in a window of
+	// Explorer, or of Finder on a Mac (openFolder). quit ends the program.
+	stays  bool
+	tray   func(host string, menu func() []menuItem) (stop func())
+	browse func(dir string)
+	quit   func()
 	// left is the ID of the room's game that the player's game last ran in, once the player's game was closed. The
 	// launcher starts the player's game into that room's game again only when the player asks (pressed).
 	left string
@@ -316,7 +320,8 @@ func main() {
 	la := &launcher{
 		home: filepath.Join(local, appName), plutonium: filepath.Join(local, "Plutonium"),
 		manifest: plutonium.Manifest, releases: launcherapi.Releases,
-		boiii: filepath.Join(local, appName, "boiii"), boiiiManifest: boiii.Manifest, steam: steamInstalled,
+		boiii: filepath.Join(local, appName, "boiii"), boiiiData: filepath.Join(local, "boiii"),
+		boiiiManifest: boiii.Manifest, steam: steamInstalled,
 		client: newClient(), in: bufio.NewReader(os.Stdin), out: os.Stdout,
 		status: os.Stdout,
 		start:  startProgram, rerun: rerun, register: register, unregister: unregister, later: removeLater,
@@ -349,6 +354,7 @@ func main() {
 	la.version, _ = strconv.ParseInt(version, 10, 64)
 	la.programs = ownPrograms()
 	la.mac, la.standIn = os.Getenv(macEnv), standInDecoder
+	la.browse = func(dir string) { openFolder(dir, la.mac != "") }
 	la.installSteam = func(ctx context.Context, setup string) error {
 		return installSteam(ctx, la.client, steamSetup, setup)
 	}

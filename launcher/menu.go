@@ -8,20 +8,25 @@ import (
 )
 
 // The launcher's icon in the tray has a menu (serve), which the tray shows when the player clicks the icon. Its first
-// line names the launcher, with its version (versionName), and the server. Besides opening the server's page and
-// quitting, the menu is where the player sees and changes the game files that the launcher uses. A greyed line says
-// which folder a game starts from. "Choose Black Ops II folder…" is the one item for the game's folder, in Windows'
-// folder picker (pickGame): it points the launcher at the player's own copy, at the game files that the launcher
-// downloaded, where the player moved them, or at a folder to download the game to. "Delete downloaded Black Ops II
-// files…" deletes the files that the launcher downloaded, as uninstalling does. Nothing of this runs until the player
-// clicks an item, so a PC where the launcher finds the game sees nothing new.
+// line names the launcher, with its version (versionName), and the server. Besides going to the server's page ("Go
+// to the page") and quitting, the menu is where the player sees and changes the game files that the launcher uses. A
+// greyed line says which folder a game starts from. "Choose Black Ops II folder…" is the one item for the game's
+// folder, in Windows' folder picker (pickGame): it points the launcher at the player's own copy, at the game files
+// that the launcher downloaded, where the player moved them, or at a folder to download the game to. "Delete
+// downloaded Black Ops II files…" deletes the files that the launcher downloaded, as uninstalling does. Nothing of
+// this runs until the player clicks an item, so a PC where the launcher finds the game sees nothing new.
+//
+// "Open launcher folder", "Open Plutonium folder" and "Open BOIII folder" show the player a folder each (browse):
+// the launcher's, which has its log and its config, Plutonium's, and the one that BOIII keeps its data in
+// (boiiiData). BOIII's program is in the launcher's folder. The last two are in the menu once the PC has the folder.
 //
 // Each line of a group names its game. The launcher starts three (title.go), and keeps each one's folders under that
 // game's names in the config (config.own, config.files). The menu has the group of the game that the launcher is at,
 // and of a game that the PC has a copy or downloaded files of: a player of one game sees nothing of the others.
 //
 // The groups are in the menu of a launcher with no window (boxes), which is what a link starts. A launcher in a
-// terminal asks there for folders. The menu runs beside the run, on goroutines of its own. It changes the config only
+// terminal asks there for folders. The items that open a folder come after the groups, in every launcher's menu.
+// The menu runs beside the run, on goroutines of its own. It changes the config only
 // with rewrite (config.go), and it shares with the run what gameState has, under stateLock.
 
 // menuItem is a line of the tray icon's menu. A line with no text is a separator. A line with no do is greyed: it
@@ -78,7 +83,7 @@ func (la *launcher) menu(host string, open func()) func() []menuItem {
 		go la.look()
 	}
 	return func() []menuItem {
-		items := []menuItem{{text: appName + " " + la.versionName() + ": " + host}, {}, {text: "Open the page", do: open}, {}}
+		items := []menuItem{{text: appName + " " + la.versionName() + ": " + host}, {}, {text: "Go to the page", do: open}, {}}
 		if la.boxes {
 			at := la.title()
 			for _, t := range titles {
@@ -96,7 +101,13 @@ func (la *launcher) menu(host string, open func()) func() []menuItem {
 				items = append(items, menuItem{})
 			}
 		}
-		return append(items, menuItem{text: "Quit", do: la.quit})
+		items = append(items, menuItem{text: "Open launcher folder", do: func() { la.browse(la.home) }})
+		for _, f := range []struct{ name, dir string }{{"Plutonium", la.plutonium}, {"BOIII", la.boiiiData}} {
+			if isDir(f.dir) { // a PC that has played Black Ops III alone has no Plutonium, and the other way around
+				items = append(items, menuItem{text: "Open " + f.name + " folder", do: func() { la.browse(f.dir) }})
+			}
+		}
+		return append(items, menuItem{}, menuItem{text: "Quit", do: la.quit})
 	}
 }
 

@@ -11,8 +11,9 @@ import (
 )
 
 // The launcher's icon in the tray is all that the launcher shows while it stays (serve). A click opens the icon's
-// menu (menu.go), which opens the server's page, shows and changes the game files, or quits the launcher. Windows
-// needs a window to send an icon's clicks to. The launcher makes a hidden window for them, on a thread of its own.
+// menu (menu.go), which opens the server's page, shows and changes the game files, opens the launcher's folder,
+// Plutonium's and BOIII's, or quits the launcher. Windows needs a window to send an icon's clicks to. The launcher
+// makes a hidden window for them, on a thread of its own.
 
 var (
 	user32              = windows.NewLazySystemDLL("user32.dll")
@@ -214,11 +215,34 @@ func trayMenu(wnd windows.Handle) {
 }
 
 // openPage opens a page in the player's browser.
-func openPage(url string) {
+func openPage(url string) { shellOpen(url, "") }
+
+// openFolder shows the player a folder, in a window of Explorer. On a Mac (mac), Wine would show it in a file browser
+// of its own, with Windows' paths. The launcher gives the folder to Wine's winebrowser there instead, the program
+// that opens a page in the Mac's browser: it gives a folder to the Mac's own open by the folder's path on the Mac,
+// which shows it in Finder.
+func openFolder(dir string, mac bool) {
+	if mac {
+		shellOpen("winebrowser.exe", `"`+dir+`"`)
+		return
+	}
+	shellOpen(dir, "")
+}
+
+// shellOpen has Windows open what, as a double click on it does: a page, a folder, or a program, which gets the
+// command line args.
+func shellOpen(what, args string) {
 	verb, _ := windows.UTF16PtrFromString("open")
-	page, err := windows.UTF16PtrFromString(url)
+	file, err := windows.UTF16PtrFromString(what)
 	if err != nil {
 		return
 	}
-	shellExecute.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(page)), 0, 0, swShowNormal)
+	var with *uint16
+	if args != "" {
+		if with, err = windows.UTF16PtrFromString(args); err != nil {
+			return
+		}
+	}
+	shellExecute.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)), uintptr(unsafe.Pointer(with)), 0,
+		swShowNormal)
 }

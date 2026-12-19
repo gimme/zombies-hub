@@ -683,6 +683,34 @@ func (g *games) closeAll() {
 	}
 }
 
+// The menu goes to the server's page, and opens the folder that the launcher is installed in. It opens Plutonium's
+// too, and the one that BOIII keeps its data in, once the PC has each: a PC that has played Black Ops III alone has
+// no Plutonium, and one that has not played it has nothing of BOIII's.
+func TestMenuOpensTheFolders(t *testing.T) {
+	tl := newTestLauncher(t, "")
+	tl.boiiiData = filepath.Join(filepath.Dir(tl.home), "boiii")
+	var opened []string
+	tl.browse = func(dir string) { opened = append(opened, dir) }
+	menu := tl.menu("zombies.example.com", func() {})
+	if !hasItem(menu, "Go to the page") || hasItem(menu, "Open Plutonium folder") || hasItem(menu, "Open BOIII folder") {
+		t.Errorf("the menu of a PC that has played nothing has no way to the page, or opens a folder that isn't there")
+	}
+	item(t, menu, "Open launcher folder").do()
+	for _, dir := range []string{tl.plutonium, tl.boiiiData} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item(t, menu, "Open Plutonium folder").do()
+	item(t, menu, "Open BOIII folder").do()
+	if !slices.Equal(opened, []string{tl.home, tl.plutonium, tl.boiiiData}) {
+		t.Errorf("the menu opened %q, not the launcher's folder, Plutonium's and then BOIII's", opened)
+	}
+	if items := menu(); len(items) < 2 || items[len(items)-1].text != "Quit" || items[len(items)-2].text != "" {
+		t.Errorf("the menu doesn't end with Quit, in a group of its own")
+	}
+}
+
 // stayWithTray runs tl as a launcher that stays, with a tray whose menu the test opens with menu. Its games stay open
 // as they start when stays is set. quit ends it.
 func stayWithTray(t *testing.T, tl *testLauncher, link string, stays bool) (g *games, menu func() []menuItem, quit func()) {

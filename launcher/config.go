@@ -105,3 +105,8 @@ func isFile(file string) bool {
 	st, err := os.Stat(file)
 	return err == nil && st.Mode().IsRegular()
 }
+
+func isDir(dir string) bool {
+	st, err := os.Stat(dir)
+	return err == nil && st.IsDir()
+}

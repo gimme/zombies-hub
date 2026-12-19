@@ -74,6 +74,8 @@ func taskDialogs() func(question string, answers []string) int { return nil }
 
 func openPage(url string) {}
 
+func openFolder(dir string, mac bool) {}
+
 func box(text string, bad bool) {}
 
 func boxAsk(question string) bool { return false }
