@@ -38,10 +38,9 @@ services:
       # server sends the game files to browsers, at most this many bits a second in total (40M, 1G), or unlimited. It
       # also sends the Black Ops II game files, when it has them, to the launcher of a player whose PC has no copy.
       ZOMBIES_DOWNLOAD_RATE: ${ZOMBIES_DOWNLOAD_RATE:-}
-      # A new player's games start with the project's own keys, in the place of some of each game's, which are of its
-      # time and differ from game to game: the right mouse button aims while it is held, the mouse's fourth button is
-      # the knife's too, Q switches weapons, E uses, F throws the tactical grenade, and Ctrl changes stance
-      # (docs/playing.md). A player who has played keeps their keys. 0 has every game start with its own default keys.
+      # Replace each game's original default keybinds with one modern set: RMB = ADS (hold instead of toggle),
+      # Mouse4 = melee, Q = switch weapon, E = use, F = tactical grenade, Ctrl/C = crouch/prone, X/Mouse5 = special
+      # weapon (BO3). docs/playing.md has the full table.
       ZOMBIES_SENSIBLE_KEYBINDS: ${ZOMBIES_SENSIBLE_KEYBINDS:-1}
       # To have players sign in with Discord, set your Discord application's client ID and secret (docs/hosting.md).
       # ZOMBIES_DISCORD_SERVER lets only the members of that Discord server play. ZOMBIES_DISCORD_ROLES lets only the
