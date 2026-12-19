@@ -11,6 +11,7 @@ set -euo pipefail
 . "$(dirname "$0")/host.sh"
 here=$(abs "$(dirname "$0")")
 root=$(abs "$here/..")
+docker_answers || exit 1 # a Docker that does not answer would keep the build waiting for good (host.sh)
 docker build --quiet -f "$here/Dockerfile" --target e2e -t zombies-hub-e2e --build-context repo="$root" \
     --build-context webpage="$root/web" "$here" >/dev/null
 mkdir -p "$root/build/e2e"

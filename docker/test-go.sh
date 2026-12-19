@@ -15,6 +15,7 @@ here=$(abs "$(dirname "$0")")
 root=$(abs "$here/..")
 image=$(sed -n -E 's/^FROM (--platform=[^ ]+ )?(golang:[^ ]*) AS server-build$/\2/p' "$here/Dockerfile")
 [ -n "$image" ] || { echo "test-go: docker/Dockerfile has no server-build stage FROM a golang image" >&2; exit 1; }
+docker_answers || exit 1 # a Docker that does not answer would keep the run waiting for good (host.sh)
 docker run --rm -v "$root:/src:ro" -w /src -v zombies-hub-go-mod:/go/pkg/mod \
     -v zombies-hub-go-build:/root/.cache/go-build "$image" \
     sh -c 'files=$(gofmt -l server launcher internal cmd e2e/standin) &&

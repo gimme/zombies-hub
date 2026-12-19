@@ -58,6 +58,11 @@
 #             when set. ZOMBIES_ENGINE_FILE is the path of a local engine archive: the archive is mounted, and the
 #             server is told to use it. In Git Bash the folder that the server unpacks the engine into is the Docker
 #             volume <name>-engine, because Wine can't run a program from a Windows folder (game_mounts).
+# docker_answers
+#             Fails, and says what to do, unless Docker answers docker ps within a minute. On Windows, Docker Desktop
+#             can stop answering while it says its engine is running (docs/development.md, Testing): a docker command
+#             then never ends, and a script would wait for it for good. docker ps is what tells: of a Docker Desktop
+#             that hangs so, docker version may still answer.
 #
 # Git Bash would also rewrite docker's arguments that look like paths as Windows paths: a path in the container
 # (/src), and a volume's host:container pair as a list of two paths (C:\...;C:\Program Files\Git\...).
@@ -124,6 +129,24 @@ engine_args() {
     if [ -n "${MSYSTEM:-}" ]; then
         printf '%s\n' -v "$1-engine:/config/engine"
     fi
+}
+docker_answers() {
+    local said code=0
+    # timeout ends a docker that says nothing, which Git Bash's kill does not: docker there is a script that runs
+    # docker.exe. A machine without timeout asks as any docker command does, and waits as long.
+    if command -v timeout >/dev/null; then
+        said=$(timeout 60 docker ps -q 2>&1 >/dev/null) || code=$?
+    else
+        said=$(docker ps -q 2>&1 >/dev/null) || code=$?
+    fi
+    [ "$code" -ne 0 ] || return 0
+    if [ "$code" -eq 124 ]; then
+        echo "Docker does not answer: docker ps said nothing in a minute. Docker Desktop hangs so at times, its" \
+            "engine still running (docs/development.md, Testing): quit Docker Desktop and start it again." >&2
+    else
+        echo "$said" >&2
+    fi
+    return 1
 }
 if [ -n "${MSYSTEM:-}" ]; then
     export MSYS_NO_PATHCONV=1

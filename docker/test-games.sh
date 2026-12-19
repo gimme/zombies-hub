@@ -22,6 +22,12 @@
 # build/test/results: the server's log and data, each player's log, and screenshots of a test that failed. The run's
 # output is in build/test/run.log, which this shows as it comes. One run goes at a time.
 #
+# Docker Desktop on Windows stops answering at times, its engine still running (docs/development.md, Testing), and a
+# docker command then never ends. So this runs nothing unless Docker answers (host.sh: docker_answers). Once Docker
+# stops answering during a run, the tests fail from then on, in minutes, their players' Chrome closing as at a test's
+# end (e2e/game/server.ts: docker), and this says so at the run's end, with the tests' note of it
+# (build/test/docker-hung).
+#
 # A run stops safely at any time. Ctrl+C asks it to stop, and so do SIGTERM and SIGHUP, and --stop (make test-stop)
 # from another terminal, which then waits for it to end. The run then ends by itself (e2e/game/stop.ts): Playwright
 # stops its tests as at its own Ctrl+C, each player's Chrome closes as at a test's end, each server stops, and this
@@ -128,9 +134,14 @@ if pid=$(running); then
     exit 2
 fi
 
-# A stop asked of an earlier run is not this one's. While the images build, the run is this script, which a stop
-# request ends before any test starts; Ctrl+C ends it at once, as no Chrome is open yet.
-rm -f "$stop" "$codefile"
+# A Docker that does not answer would keep the builds below waiting for good (host.sh: docker_answers).
+docker_answers || exit 1
+
+# A stop asked of an earlier run is not this one's, nor is its note that Docker stopped answering (e2e/game/server.ts:
+# docker). While the images build, the run is this script, which a stop request ends before any test starts; Ctrl+C
+# ends it at once, as no Chrome is open yet.
+hung=$test/docker-hung
+rm -f "$stop" "$codefile" "$hung"
 if [ -n "${MSYSTEM:-}" ]; then self=$(cat /proc/$$/winpid); else self=$$; fi
 echo "$self" >"$pidfile"
 trap 'rm -f "$pidfile"' EXIT
@@ -205,11 +216,20 @@ else
 fi
 rm -f "$pidfile"
 
-# the containers the tests left, which a test removes as it ends (a Windows client's, of a test given up on)
-left=$(docker ps -a --format '{{.Names}}' --filter name='^zombies-hub-test-' 2>/dev/null | tr '\n' ' ') || left=
-if [ -n "${left// }" ]; then
-    echo "test-games: removing the containers the tests left: $left" >&2
-    docker rm -f $left >/dev/null || true
+# The containers the tests left, which a test removes as it ends (a Windows client's, of a test given up on). A Docker
+# that stopped answering during the run (the tests' note of it, or no answer to docker ps now) is asked for nothing:
+# the containers stay until it answers again, and the next run removes them.
+if [ -e "$hung" ] || ! docker_answers 2>/dev/null; then
+    said=$(head -n 1 "$hung" 2>/dev/null) || said=
+    echo "test-games: Docker stopped answering during the run${said:+ ($said)}: the tests after that failed for it," \
+        "and their containers are still there. Docker Desktop hangs so at times, its engine still running" \
+        "(docs/development.md, Testing): quit Docker Desktop and start it again." >&2
+else
+    left=$(docker ps -a --format '{{.Names}}' --filter name='^zombies-hub-test-' 2>/dev/null | tr '\n' ' ') || left=
+    if [ -n "${left// }" ]; then
+        echo "test-games: removing the containers the tests left: $left" >&2
+        docker rm -f $left >/dev/null || true
+    fi
 fi
 [ ! -e "$test/gpu-stuck" ] || echo "test-games: the GPU's driver holds a player's Chrome (build/test/gpu-stuck):" \
     "restart the machine before the next run" >&2

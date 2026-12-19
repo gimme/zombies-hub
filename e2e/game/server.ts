@@ -16,7 +16,7 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash, createPublicKey } from 'node:crypto';
 import { createSocket } from 'node:dgram';
-import { createWriteStream, mkdirSync, readFileSync, type WriteStream, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, type WriteStream, writeFileSync } from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
 import { isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -34,12 +34,52 @@ export const map = process.env.ZOMBIES_TEST_MAP || 'zombie_theater';
 /** The user that containers which write to the test's folders run as: this one, or the image's on Windows. */
 export const user = process.getuid && process.getgid ? `${process.getuid()}:${process.getgid()}` : '1000:1000';
 
-/** Runs docker: its exit code and output. */
-export function docker(args: string[]): Promise<{ code: number; out: string; err: string }> {
+// The note that Docker stopped answering during this run, for the run's other workers and for docker/test-games.sh,
+// which says so at the run's end, and deletes the note as a run starts. Docker Desktop on Windows hangs so at times,
+// its engine still running (docs/development.md, Testing): a docker command then never ends, and a test would wait
+// for one until its timeout, half an hour, and its teardown as long, with its players' Chrome open all the while.
+const hungFile = join(import.meta.dirname, '..', '..', 'build', 'test', 'docker-hung');
+
+/** What a docker command fails with once Docker has stopped answering. */
+export const dockerHungError = 'Docker does not answer: quit Docker Desktop and start it again ' +
+  '(docs/development.md, Testing)';
+
+/** Whether Docker stopped answering during this run (the note above). */
+export function dockerHung(): boolean {
+  return existsSync(hungFile);
+}
+
+// Runs docker until it ends, or for limit ms, after which it is ended: its exit code, null when it was ended, and
+// its output.
+function run(args: string[], limit: number): Promise<{ code: number | null; out: string; err: string }> {
   return new Promise((done) => {
-    execFile('docker', args, { maxBuffer: 64 << 20, windowsHide: true }, (error, out, err) =>
-      done({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, out, err }));
+    let late = false;
+    const child = execFile('docker', args, { maxBuffer: 64 << 20, windowsHide: true }, (error, out, err) => {
+      clearTimeout(timer);
+      done({ code: late ? null : error ? (typeof error.code === 'number' ? error.code : 1) : 0, out, err });
+    });
+    const timer = setTimeout(() => {
+      late = true;
+      child.kill();
+    }, limit);
   });
+}
+
+/**
+ * Runs docker: its exit code and output. The tests' commands take seconds, so one that has not ended in limit ms is
+ * ended, with exit code 124, and docker is asked whether it answers at all: docker ps, in a minute, as the scripts
+ * ask (docker/host.sh: docker_answers). Once it does not, the note of it is made, and every docker command of the
+ * run from then on fails at once, with exit code 125 and what to do. The tests then fail in minutes, and their
+ * teardown closes their players' Chrome.
+ */
+export async function docker(args: string[], limit = 300_000): Promise<{ code: number; out: string; err: string }> {
+  if (dockerHung()) return { code: 125, out: '', err: dockerHungError };
+  const ran = await run(args, limit);
+  if (ran.code !== null) return { ...ran, code: ran.code };
+  const said = `docker ${args.slice(0, 2).join(' ')} said nothing in ${limit / 1000} s`;
+  if ((await run(['ps', '-q'], 60_000)).code !== null) return { code: 124, out: ran.out, err: `${ran.err}${said}\n` };
+  if (!dockerHung()) writeFileSync(hungFile, `at ${new Date().toTimeString().slice(0, 8)}, ${said}\n`);
+  return { code: 125, out: ran.out, err: dockerHungError };
 }
 
 /** docker run's arguments that mount a folder of this PC's, or a volume, at a path in the container. */
@@ -182,6 +222,7 @@ export class Server {
   static async start(name: string, dir: string, options: ServerOptions = {}): Promise<Server> {
     const game = gameMounts();
     await docker(['rm', '-f', name, `${name}-proxy`]);
+    if (dockerHung()) throw new Error(`no server is started as ${name}: ${dockerHungError}`);
     mkdirSync(join(dir, 'config'), { recursive: true });
     const [port, proxyPort] = await freePorts(2);
     const env: Record<string, string> = {
@@ -260,10 +301,14 @@ export class Server {
     });
   }
 
-  /** Runs check once a second until it gives something, and returns that; fails after timeout ms. */
+  /**
+   * Runs check once a second until it gives something, and returns that; fails after timeout ms, and at once when
+   * the server has ended or Docker has stopped answering (docker, above), which most checks ask.
+   */
   async poll<T>(what: string, timeout: number, check: () => Promise<T | false | null | undefined>): Promise<T> {
     for (const until = Date.now() + timeout; ;) {
       if (this.exitCode !== null) throw new Error(`the server ended (exit code ${this.exitCode}) before ${what}`);
+      if (dockerHung()) throw new Error(`${dockerHungError}, before ${what}`);
       const got = await check();
       if (got) return got;
       if (Date.now() > until) throw new Error(`${what} took longer than ${timeout / 1000} s`);
